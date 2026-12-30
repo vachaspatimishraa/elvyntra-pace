@@ -1,0 +1,23 @@
+groups:
+  - name: elvyntra_pace_api
+    interval: 30s
+    rules:
+      - alert: PaceApiHighP95Latency
+        expr: histogram_quantile(0.95, sum(rate(pace_http_request_duration_seconds_bucket[5m])) by (le)) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+          service: elvyntra-pace-api
+        annotations:
+          summary: "Elvyntra Pace API p95 latency > 500ms"
+          description: "95th percentile latency exceeded 500ms for 5 minutes."
+
+      - alert: PaceApiHigh5xxErrorRate
+        expr: (sum(rate(pace_http_requests_total{status=~"5.."}[5m])) / clamp_min(sum(rate(pace_http_requests_total[5m])), 1)) > 0.02
+        for: 3m
+        labels:
+          severity: critical
+          service: elvyntra-pace-api
+        annotations:
+          summary: "Elvyntra Pace API 5xx rate > 2%"
+          description: "Trigger automated rollback check against previous healthy release."

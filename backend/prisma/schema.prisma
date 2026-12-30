@@ -1,0 +1,325 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  EDITOR
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum WeightMode {
+  COUNT
+  TIME
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum OtpPurpose {
+  RESET_PW
+  CHANGE_EMAIL
+  CHANGE_PHONE
+}
+
+enum TemplateStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum UpdateMode {
+  OPTIONAL
+  FORCE
+}
+
+enum BugStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+}
+
+// Email-only auth — intentionally ZERO Elvyntra ID column anywhere.
+model User {
+  id              String    @id @default(uuid())
+  email           String    @unique
+  passwordHash    String?
+  googleSub       String?   @unique
+  name            String
+  phone           String?
+  avatarUrl       String?
+  role            Role      @default(USER)
+  emailVerifiedAt DateTime?
+  phoneVerifiedAt DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  sessions         Session[]
+  tracks           Track[]
+  todos            Todo[]
+  stageProgress    StageProgress[]
+  notificationPref NotificationPref?
+  syncOperations   SyncOperation[]
+  bugReports       BugReport[]
+  templatePacks    TemplatePack[]
+  auditLogs        AuditLog[]
+}
+
+model Session {
+  id               String    @id @default(uuid())
+  userId           String
+  refreshTokenHash String
+  deviceLabel      String
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model OtpChallenge {
+  id         String     @id @default(uuid())
+  userId     String?
+  target     String
+  purpose    OtpPurpose
+  codeHash   String
+  attempts   Int        @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime   @default(now())
+
+  @@index([target, purpose])
+}
+
+model Track {
+  id          String     @id @default(uuid())
+  userId      String
+  title       String
+  description String?
+  targetDate  DateTime?
+  weightMode  WeightMode @default(TIME)
+  stagePreset Json
+  sortOrder   Int        @default(0)
+  updatedAt   DateTime   @updatedAt
+  deletedAt   DateTime?
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subjects    Subject[]
+  systemRules SystemRule[]
+
+  @@index([userId, updatedAt])
+}
+
+model Subject {
+  id        String    @id @default(uuid())
+  trackId   String
+  name      String
+  sortOrder Int       @default(0)
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  track Track  @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  units Unit[]
+
+  @@index([trackId])
+}
+
+model Unit {
+  id        String    @id @default(uuid())
+  subjectId String
+  name      String
+  sortOrder Int       @default(0)
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  subject Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  topics  Topic[]
+
+  @@index([subjectId])
+}
+
+// UUID-keyed so duplicate topic names across units never collide.
+model Topic {
+  id         String    @id @default(uuid())
+  unitId     String
+  title      String
+  estMinutes Int       @default(30)
+  phase      Int       @default(1)
+  tags       String[]
+  sortOrder  Int       @default(0)
+  updatedAt  DateTime  @updatedAt
+  deletedAt  DateTime?
+
+  unit          Unit            @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  stageProgress StageProgress[]
+  todos         Todo[]
+
+  @@index([unitId])
+}
+
+model StageProgress {
+  id            String    @id @default(uuid())
+  userId        String
+  topicId       String
+  stageKey      String
+  completedAt   DateTime?
+  minutesLogged Int       @default(0)
+  updatedAt     DateTime  @updatedAt
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topic Topic @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@unique([topicId, stageKey])
+  @@index([userId, updatedAt])
+}
+
+model Todo {
+  id                 String    @id @default(uuid())
+  userId             String
+  topicId            String?
+  stageKey           String?
+  title              String
+  dueDate            String?
+  dueTime            String?
+  reminderOffsetMins Int?
+  ringAlarm          Boolean   @default(false)
+  priority           Priority  @default(MEDIUM)
+  completedAt        DateTime?
+  updatedAt          DateTime  @updatedAt
+  deletedAt          DateTime?
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topic Topic? @relation(fields: [topicId], references: [id], onDelete: SetNull)
+
+  @@index([userId, updatedAt])
+}
+
+model SystemRule {
+  id            String   @id @default(uuid())
+  trackId       String
+  name          String
+  phase         Int      @default(1)
+  colorHex      String   @default("#D97706")
+  matchTags     String[]
+  matchKeywords String[]
+  createdAt     DateTime @default(now())
+
+  track Track @relation(fields: [trackId], references: [id], onDelete: Cascade)
+
+  @@index([trackId])
+}
+
+model NotificationPref {
+  id                   String   @id @default(uuid())
+  userId               String   @unique
+  masterEnabled        Boolean  @default(true)
+  ringTone             String   @default("classic")
+  repeatUntilDismissed Boolean  @default(true)
+  vibrate              Boolean  @default(true)
+  channels             Json
+  updatedAt            DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model SyncOperation {
+  id         String   @id @default(uuid())
+  userId     String
+  clientOpId String   @unique
+  entityType String
+  entityId   String
+  op         String
+  payload    Json
+  appliedAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, appliedAt])
+}
+
+model IdempotencyRecord {
+  key        String   @id
+  userId     String?
+  endpoint   String
+  statusCode Int
+  response   Json
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+}
+
+model TemplatePack {
+  id          String         @id @default(uuid())
+  slug        String         @unique
+  title       String
+  category    String
+  description String?
+  status      TemplateStatus @default(DRAFT)
+  payloadJson Json
+  authorId    String
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  author User @relation(fields: [authorId], references: [id], onDelete: Restrict)
+}
+
+model BugReport {
+  id         String    @id @default(uuid())
+  userId     String?
+  type       String
+  summary    String
+  details    String
+  deviceInfo String?
+  status     BugStatus @default(OPEN)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+}
+
+model BroadcastAnnouncement {
+  id        String    @id @default(uuid())
+  title     String
+  body      String
+  active    Boolean   @default(true)
+  expiresAt DateTime?
+  createdBy String
+  createdAt DateTime  @default(now())
+}
+
+model AppRelease {
+  id           String     @id @default(uuid())
+  platform     String
+  latestVer    String
+  minVer       String
+  updateMode   UpdateMode @default(OPTIONAL)
+  releaseNotes String
+  playStoreUrl String?
+  apkDirectUrl String?
+  createdAt    DateTime   @default(now())
+
+  @@index([platform, createdAt])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String
+  action     String
+  targetType String
+  targetId   String
+  meta       Json?
+  createdAt  DateTime @default(now())
+
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt])
+}

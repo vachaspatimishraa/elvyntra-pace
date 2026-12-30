@@ -1,0 +1,41 @@
+services:
+  - type: web
+    name: elvyntra-pace-api
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: backend
+    buildCommand: npm ci && npx prisma generate && npm run build
+    startCommand: npx prisma migrate deploy && npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: APP_ORIGIN
+        sync: false # Set to your Vercel URL, e.g. https://elvyntra-pace.vercel.app
+      - key: DATABASE_URL
+        sync: false # Paste your Neon PostgreSQL pooled connection string (?sslmode=require)
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: DATA_ENCRYPTION_KEY
+        generateValue: true
+      - key: GOOGLE_WEB_CLIENT_ID
+        sync: false # Public Google OAuth Web Client ID (optional until enabled)
+      - key: SMTP_HOST
+        value: smtp-relay.brevo.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false # Your Brevo SMTP login email
+      - key: SMTP_PASS
+        sync: false # Your Brevo SMTP key (xsmtpsib-...)
+      - key: BREVO_API_KEY
+        sync: false # Optional Brevo v3 API key (xkeysib-...)
+      - key: EMAIL_FROM
+        sync: false # Verified Brevo sender, e.g. Elvyntra Pace <noreply@yourdomain.com>

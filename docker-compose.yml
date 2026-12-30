@@ -1,0 +1,37 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: pace-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pace
+      POSTGRES_PASSWORD: pace_dev_password
+      POSTGRES_DB: elvyntra_pace
+    ports:
+      - "5432:5432"
+    volumes:
+      - pace_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pace -d elvyntra_pace"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  valkey:
+    image: valkey/valkey:7-alpine
+    container_name: pace-valkey
+    restart: unless-stopped
+    command: ["valkey-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - pace_valkey_data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pace_pg_data:
+  pace_valkey_data:

@@ -1,0 +1,502 @@
+import 'package:material_ui/material_ui.dart';
+import '../models/models.dart';
+import '../state/pace_store.dart';
+import '../theme/pace_theme.dart';
+import '../widgets/focus_alarm_modal.dart';
+import '../widgets/pace_branding.dart';
+import '../widgets/pace_widgets.dart';
+import 'admin_screen.dart';
+import 'import_export_sheet.dart';
+
+class SettingsView extends StatelessWidget {
+  const SettingsView({super.key, required this.store});
+  final PaceStore store;
+
+  Future<void> _openBugDialog(BuildContext context) async {
+    final summaryCtrl = TextEditingController();
+    final detailsCtrl = TextEditingController();
+    String type = 'BUG';
+    final send = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => AlertDialog(
+          title: const Text('Report Bug or Feedback'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'BUG', label: Text('Bug')),
+                  ButtonSegment(value: 'FEEDBACK', label: Text('Feedback')),
+                ],
+                selected: {type},
+                onSelectionChanged: (s) => setModalState(() => type = s.first),
+              ),
+              const SizedBox(height: 10),
+              TextField(controller: summaryCtrl, decoration: const InputDecoration(labelText: 'Short summary')),
+              const SizedBox(height: 10),
+              TextField(controller: detailsCtrl, maxLines: 3, decoration: const InputDecoration(labelText: 'What happened?')),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Send')),
+          ],
+        ),
+      ),
+    );
+    if (send == true && summaryCtrl.text.trim().length >= 3 && detailsCtrl.text.trim().length >= 5) {
+      try {
+        await store.submitBugReport(type: type, summary: summaryCtrl.text, details: detailsCtrl.text);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sent to Elvyntra Pace Ops inbox.')));
+        }
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+        }
+      }
+    }
+    summaryCtrl.dispose();
+    detailsCtrl.dispose();
+  }
+
+  Future<void> _openFaqDialog(BuildContext context) => showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Help & FAQs'),
+          content: const SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('Does it work offline?', style: TextStyle(fontWeight: FontWeight.w700)),
+                Text('Yes. Tap "Continue offline without signing up" on launch — all tasks, tracks & progress stay saved locally.\n'),
+                Text('What files can I import/export?', style: TextStyle(fontWeight: FontWeight.w700)),
+                Text('Export: JSON & PDF report summary. Import: JSON & CSV only (no PDF import).\n'),
+                Text('Is there an Elvyntra ID?', style: TextStyle(fontWeight: FontWeight.w700)),
+                Text('No. Elvyntra Pace uses email-only sign-in and optional Google sign-in.'),
+              ],
+            ),
+          ),
+          actions: [
+            ElevatedButton(onPressed: () => Navigator.pop(ctx), child: const Text('Got it')),
+          ],
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final tk = context.tk;
+    final width = MediaQuery.of(context).size.width;
+    final isTwoCol = width >= 768;
+    final isDesktop = width >= 1024;
+    final user = store.currentUser;
+    final isOffline = store.authMode == AppAuthMode.offline;
+
+    final leftCol = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _GroupLbl('APPEARANCE'),
+        _SettingsCard(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(13),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const SettingsIconBox(icon: Icons.palette_outlined, lime: true),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Theme', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: tk.text)),
+                            Text('Defaults to System. App bar stays clean.',
+                                style: TextStyle(fontSize: 11.5, color: tk.textMuted)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<ThemeMode>(
+                      segments: const [
+                        ButtonSegment(value: ThemeMode.system, label: Text('System')),
+                        ButtonSegment(value: ThemeMode.light, label: Text('Light')),
+                        ButtonSegment(value: ThemeMode.dark, label: Text('Dark')),
+                      ],
+                      selected: {store.themeMode},
+                      onSelectionChanged: (sel) => store.setThemeMode(sel.first),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        _GroupLbl('SECURITY & DATA'),
+        _SettingsCard(
+          children: [
+            _SwitchRow(
+              icon: Icons.lock_outline,
+              title: 'App Lock (4-digit PIN)',
+              subtitle: store.appLockEnabled ? 'Active · Default PIN 1234' : 'Protect offline study data',
+              value: store.appLockEnabled,
+              onChanged: (v) => store.configureAppLock(enabled: v, pin: v ? (store.lockPin ?? '1234') : null),
+            ),
+            if (store.appLockEnabled)
+              _NavRow(
+                icon: Icons.phonelink_lock_outlined,
+                lime: true,
+                title: 'Lock app now',
+                subtitle: 'Opens circular PIN keypad',
+                onTap: store.lockNow,
+              ),
+            _NavRow(
+              icon: Icons.import_export_outlined,
+              title: 'Import & Export Data',
+              subtitle: 'Export JSON / PDF · Import JSON / CSV only',
+              onTap: () => showImportExportSheet(context, store),
+            ),
+          ],
+        ),
+        if (store.isAdmin) ...[
+          _GroupLbl('CO-WORKING ADMINS'),
+          _SettingsCard(
+            children: [
+              _NavRow(
+                icon: Icons.admin_panel_settings_outlined,
+                lime: true,
+                title: 'Admin & Ops Portal',
+                subtitle: 'Role: ${user?.role} · Templates, bugs & broadcasts',
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AdminScreen(store: store))),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+
+    final rightCol = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _GroupLbl('NOTIFICATIONS & RING'),
+        _SettingsCard(
+          children: [
+            _SwitchRow(
+              icon: Icons.notifications_outlined,
+              lime: true,
+              title: 'Enable notifications',
+              subtitle: 'Master switch for all alerts',
+              value: store.notifications.masterEnabled,
+              onChanged: (v) => store.updateNotifications((n) => n.masterEnabled = v),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+              child: Row(
+                children: [
+                  const SettingsIconBox(icon: Icons.music_note_outlined),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text('Ring tone', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: tk.text)),
+                  ),
+                  DropdownButton<String>(
+                    value: store.notifications.ringTone,
+                    underline: const SizedBox.shrink(),
+                    items: const [
+                      DropdownMenuItem(value: 'classic', child: Text('Classic Ring')),
+                      DropdownMenuItem(value: 'chime', child: Text('Gentle Chime')),
+                      DropdownMenuItem(value: 'pulse', child: Text('Pulse Tone')),
+                      DropdownMenuItem(value: 'silent', child: Text('Silent / Vibrate')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) store.updateNotifications((n) => n.ringTone = v);
+                    },
+                  ),
+                ],
+              ),
+            ),
+            _SwitchRow(
+              icon: Icons.repeat_rounded,
+              title: 'Repeat ring until dismissed',
+              subtitle: 'Keeps ringing until Snooze or Stop',
+              value: store.notifications.repeatUntilDismissed,
+              onChanged: (v) => store.updateNotifications((n) => n.repeatUntilDismissed = v),
+            ),
+            _SwitchRow(
+              icon: Icons.alarm_outlined,
+              title: 'Task reminders & Focus Timer',
+              subtitle: 'Alerts at offset before due time',
+              value: store.notifications.taskReminders,
+              onChanged: (v) => store.updateNotifications((n) => n.taskReminders = v),
+            ),
+            _SwitchRow(
+              icon: Icons.wb_sunny_outlined,
+              title: 'Daily morning plan & check-in',
+              subtitle: '07:30 morning · 21:30 evening',
+              value: store.notifications.morningPlan,
+              onChanged: (v) => store.updateNotifications((n) => n.morningPlan = v),
+            ),
+            _NavRow(
+              icon: Icons.notifications_active_outlined,
+              lime: true,
+              title: 'Test Ring Alarm',
+              subtitle: 'Preview full-screen ringing alert (${store.ringToneLabel})',
+              onTap: () => showRingingAlarmModal(
+                context,
+                title: 'Test Reminder Alarm',
+                subtitle: 'Sounds audibly on locked screens in native Android/iOS builds.',
+                ringToneLabel: store.ringToneLabel,
+                onSnooze: () => ScaffoldMessenger.of(context)
+                    .showSnackBar(const SnackBar(content: Text('Snoozed for 5 minutes.'))),
+                onMarkDone: () => ScaffoldMessenger.of(context)
+                    .showSnackBar(const SnackBar(content: Text('Marked done.'))),
+              ),
+            ),
+          ],
+        ),
+        _GroupLbl('SUPPORT & ABOUT'),
+        _SettingsCard(
+          children: [
+            _NavRow(
+              icon: Icons.help_outline_rounded,
+              title: 'Help & FAQs',
+              subtitle: 'Offline mode, imports, reminders',
+              onTap: () => _openFaqDialog(context),
+            ),
+            _NavRow(
+              icon: Icons.bug_report_outlined,
+              title: 'Report a Bug / Feedback',
+              subtitle: 'Sends directly to Elvyntra Pace Ops',
+              onTap: () => _openBugDialog(context),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(13),
+              child: Row(
+                children: [
+                  const PaceAppIcon(size: 38),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Elvyntra Pace v1.0.0', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: tk.text)),
+                        Text('Powered by Elvyntra · Offline-First', style: TextStyle(fontSize: 11.5, color: tk.textMuted)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+
+    return ListView(
+      padding: EdgeInsets.fromLTRB(isDesktop ? 22 : 14, 14, isDesktop ? 22 : 14, isDesktop ? 28 : 100),
+      children: [
+        // Exact prototype `.profile-card`
+        Container(
+          padding: const EdgeInsets.all(14),
+          margin: const EdgeInsets.only(bottom: 4),
+          decoration: BoxDecoration(
+            color: tk.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: tk.border),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: tk.doneBorder, width: 1.8),
+                ),
+                child: CircleAvatar(
+                  backgroundColor: tk.limeTint,
+                  foregroundColor: tk.limeText,
+                  backgroundImage: (user?.avatarUrl != null && user!.avatarUrl!.isNotEmpty)
+                      ? NetworkImage(user.avatarUrl!)
+                      : null,
+                  child: (user?.avatarUrl != null && user!.avatarUrl!.isNotEmpty)
+                      ? null
+                      : Text(user?.initials ?? 'U', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(user?.name ?? 'Offline Learner',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: tk.text)),
+                    Text(
+                      isOffline ? 'Offline mode · Local storage active' : (user?.email ?? ''),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: tk.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+              OutlinedButton(
+                onPressed: store.logout,
+                child: Text(isOffline ? 'Sign In' : 'Log Out', maxLines: 1, softWrap: false),
+              ),
+            ],
+          ),
+        ),
+        if (isTwoCol)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: leftCol),
+              const SizedBox(width: 14),
+              Expanded(child: rightCol),
+            ],
+          )
+        else ...[
+          leftCol,
+          rightCol,
+        ],
+      ],
+    );
+  }
+}
+
+class _GroupLbl extends StatelessWidget {
+  const _GroupLbl(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 14, 4, 6),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.8,
+          color: context.tk.textMuted,
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsCard extends StatelessWidget {
+  const _SettingsCard({required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final tk = context.tk;
+    final separated = <Widget>[];
+    for (var i = 0; i < children.length; i++) {
+      if (i > 0) separated.add(Divider(height: 1, color: tk.border));
+      separated.add(children[i]);
+    }
+    return Container(
+      decoration: BoxDecoration(
+        color: tk.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: tk.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(children: separated),
+    );
+  }
+}
+
+class _NavRow extends StatelessWidget {
+  const _NavRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.lime = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  final bool lime;
+
+  @override
+  Widget build(BuildContext context) {
+    final tk = context.tk;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+        child: Row(
+          children: [
+            SettingsIconBox(icon: icon, lime: lime),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: tk.text)),
+                  Text(subtitle, style: TextStyle(fontSize: 11.5, color: tk.textMuted)),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, size: 18, color: tk.textMuted),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SwitchRow extends StatelessWidget {
+  const _SwitchRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+    this.lime = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  final bool lime;
+
+  @override
+  Widget build(BuildContext context) {
+    final tk = context.tk;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+      child: Row(
+        children: [
+          SettingsIconBox(icon: icon, lime: lime),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: tk.text)),
+                Text(subtitle, style: TextStyle(fontSize: 11.5, color: tk.textMuted)),
+              ],
+            ),
+          ),
+          Switch(value: value, onChanged: onChanged),
+        ],
+      ),
+    );
+  }
+}
