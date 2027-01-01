@@ -55,6 +55,7 @@ class PaceTodo {
     this.ringAlarm = false,
     this.priority = PacePriority.medium,
     this.completed = false,
+    this.snoozeUntilMs,
   });
 
   final String id;
@@ -67,6 +68,33 @@ class PaceTodo {
   bool ringAlarm;
   PacePriority priority;
   bool completed;
+  int? snoozeUntilMs;
+
+  DateTime? get dueDateTime {
+    if (dueDate == null || dueDate!.isEmpty) return null;
+    final date = DateTime.tryParse(dueDate!);
+    if (date == null) return null;
+    int hour = 9;
+    int minute = 0;
+    if (dueTime != null && dueTime!.contains(':')) {
+      final parts = dueTime!.split(':');
+      hour = int.tryParse(parts[0]) ?? 9;
+      minute = int.tryParse(parts[1]) ?? 0;
+    }
+    return DateTime(date.year, date.month, date.day, hour.clamp(0, 23), minute.clamp(0, 59));
+  }
+
+  /// Exact timestamp when the reminder/notification should trigger.
+  DateTime? get triggerDateTime {
+    if (completed) return null;
+    if (snoozeUntilMs != null) {
+      return DateTime.fromMillisecondsSinceEpoch(snoozeUntilMs!);
+    }
+    if (reminderOffsetMins == null) return null;
+    final due = dueDateTime;
+    if (due == null) return null;
+    return due.subtract(Duration(minutes: reminderOffsetMins!));
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -79,6 +107,7 @@ class PaceTodo {
         'ringAlarm': ringAlarm,
         'priority': priority.name,
         'completed': completed,
+        if (snoozeUntilMs != null) 'snoozeUntilMs': snoozeUntilMs,
       };
 
   factory PaceTodo.fromJson(Map<String, dynamic> j) => PaceTodo(
@@ -95,6 +124,7 @@ class PaceTodo {
           orElse: () => PacePriority.medium,
         ),
         completed: (j['completed'] ?? false) as bool || j['completedAt'] != null,
+        snoozeUntilMs: (j['snoozeUntilMs'] as num?)?.toInt(),
       );
 }
 
@@ -350,10 +380,33 @@ class NotificationSettings {
 
 const reminderOffsetLabels = <int?, String>{
   null: 'No reminder',
-  0: 'At due time',
+  0: 'At exact due time',
+  2: '2 min before',
   5: '5 min before',
+  10: '10 min before',
   15: '15 min before',
   30: '30 min before',
   60: '1 hour before',
+  120: '2 hours before',
   1440: '1 day before',
 };
+
+String formatReminderOffset(int? mins) {
+  if (mins == null) return 'No reminder';
+  final preset = reminderOffsetLabels[mins];
+  if (preset != null) return preset;
+  if (mins % 1440 == 0) {
+    final d = mins ~/ 1440;
+    return '$d day${d == 1 ? '' : 's'} before';
+  }
+  if (mins % 60 == 0) {
+    final h = mins ~/ 60;
+    return '$h hour${h == 1 ? '' : 's'} before';
+  }
+  if (mins > 60) {
+    final h = mins ~/ 60;
+    final m = mins % 60;
+    return '${h}h ${m}m before';
+  }
+  return '$mins min before';
+}

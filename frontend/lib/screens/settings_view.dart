@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/models.dart';
+import '../services/reminder_bridge.dart';
 import '../state/pace_store.dart';
 import '../theme/pace_theme.dart';
 import '../widgets/focus_alarm_modal.dart';
@@ -76,6 +77,7 @@ class SettingsView extends StatelessWidget {
             children: [
               TextField(
                 controller: pinCtrl,
+                autofocus: true,
                 keyboardType: TextInputType.number,
                 obscureText: true,
                 maxLength: 4,
@@ -330,18 +332,51 @@ class SettingsView extends StatelessWidget {
             _NavRow(
               icon: Icons.notifications_active_outlined,
               lime: true,
-              title: 'Test Ring Alarm',
-              subtitle: 'Preview full-screen ringing alert (${store.ringToneLabel})',
-              onTap: () => showRingingAlarmModal(
-                context,
-                title: 'Test Reminder Alarm',
-                subtitle: 'Sounds audibly on locked screens in native Android/iOS builds.',
-                ringToneLabel: store.ringToneLabel,
-                onSnooze: () => ScaffoldMessenger.of(context)
-                    .showSnackBar(const SnackBar(content: Text('Snoozed for 5 minutes.'))),
-                onMarkDone: () => ScaffoldMessenger.of(context)
-                    .showSnackBar(const SnackBar(content: Text('Marked done.'))),
-              ),
+              title: 'Enable device notifications',
+              subtitle: 'Status: ${getReminderPermissionStatus()} · Shows alerts in notification drawer',
+              onTap: () async {
+                final granted = await requestReminderPermission();
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        granted
+                            ? 'Notifications enabled! Reminders will appear in your drawer.'
+                            : 'Allow notifications in your browser/phone settings to see drawer alerts.',
+                      ),
+                    ),
+                  );
+                }
+              },
+            ),
+            _NavRow(
+              icon: Icons.ring_volume_outlined,
+              lime: true,
+              title: 'Test Ring Alarm & Notification',
+              subtitle: 'Preview drawer alert + ringtone + snooze (${store.ringToneLabel})',
+              onTap: () async {
+                await requestReminderPermission();
+                showOsNotification(
+                  title: 'Pace Test Reminder',
+                  body: 'Notifications and sound are working properly!',
+                  tag: 'pace-test',
+                );
+                playReminderTone(
+                  tone: store.notifications.ringTone,
+                  repeat: store.notifications.repeatUntilDismissed,
+                );
+                if (!context.mounted) return;
+                await showRingingAlarmModal(
+                  context,
+                  title: 'Test Reminder Alarm',
+                  subtitle: 'Choose a snooze preset (2m, 5m, 10m, 15m, or Custom).',
+                  ringToneLabel: store.ringToneLabel,
+                  onSnoozeMinutes: (m) => ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text('Snoozed for $m minutes.'))),
+                  onMarkDone: () => ScaffoldMessenger.of(context)
+                      .showSnackBar(const SnackBar(content: Text('Marked done.'))),
+                );
+              },
             ),
           ],
         ),

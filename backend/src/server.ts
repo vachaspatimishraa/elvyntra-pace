@@ -89,7 +89,7 @@ export async function buildServer(options?: { store?: IPaceStore }) {
   const app = Fastify({
     loggerInstance: logger,
     trustProxy: true,
-    bodyLimit: 1024 * 1024,
+    bodyLimit: 5 * 1024 * 1024,
   });
 
   // Production-Readiness #7: Brotli / Gzip compression
@@ -797,7 +797,7 @@ export async function buildServer(options?: { store?: IPaceStore }) {
           ),
         }),
       )
-      .max(50),
+      .max(100),
     systemRules: z
       .array(
         z.object({
@@ -809,9 +809,9 @@ export async function buildServer(options?: { store?: IPaceStore }) {
           keywords: z.array(z.string().max(80)).max(30).default([]),
         }),
       )
-      .max(200)
+      .max(500)
       .default([]),
-    completedStages: z.array(z.string().max(200)).max(5000).default([]),
+    completedStages: z.array(z.string().max(240)).max(25000).default([]),
     todos: z
       .array(
         z.object({
@@ -827,7 +827,7 @@ export async function buildServer(options?: { store?: IPaceStore }) {
           completed: z.boolean().default(false),
         }),
       )
-      .max(2000)
+      .max(5000)
       .default([]),
   });
 

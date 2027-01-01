@@ -1,7 +1,11 @@
+import 'dart:async';
 import 'package:material_ui/material_ui.dart';
+import '../models/models.dart';
+import '../services/reminder_bridge.dart';
 import '../state/pace_store.dart';
 import '../theme/pace_theme.dart';
 import '../widgets/floating_nav_bar.dart';
+import '../widgets/focus_alarm_modal.dart';
 import '../widgets/pace_branding.dart';
 import '../widgets/pace_widgets.dart';
 import 'settings_view.dart';
@@ -9,11 +13,74 @@ import 'syllabus_view.dart';
 import 'systems_view.dart';
 import 'todo_view.dart';
 
-class AppShell extends StatelessWidget {
+class AppShell extends StatefulWidget {
   const AppShell({super.key, required this.store});
   final PaceStore store;
 
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> {
+  Timer? _reminderTimer;
+  bool _alarmOpen = false;
+
+  PaceStore get store => widget.store;
+
   static const _titles = ['To-Do', 'Syllabus', 'Systems', 'Settings'];
+
+  @override
+  void initState() {
+    super.initState();
+    _reminderTimer = Timer.periodic(const Duration(seconds: 5), (_) => _checkReminders());
+  }
+
+  @override
+  void dispose() {
+    _reminderTimer?.cancel();
+    super.dispose();
+  }
+
+  void _checkReminders() {
+    if (!mounted || _alarmOpen) return;
+    final dueList = store.takeDueReminders();
+    if (dueList.isEmpty) return;
+    final task = dueList.first;
+    final subtitle = [
+      if (task.dueTime != null) 'Due at ${task.dueTime}',
+      if (task.reminderOffsetMins != null) formatReminderOffset(task.reminderOffsetMins),
+    ].join(' · ');
+
+    showOsNotification(
+      title: 'Pace Reminder: ${task.title}',
+      body: subtitle.isEmpty ? 'Time to work on this task!' : subtitle,
+      tag: 'pace-todo-${task.id}',
+    );
+    if (task.ringAlarm) {
+      playReminderTone(
+        tone: store.notifications.ringTone,
+        repeat: store.notifications.repeatUntilDismissed,
+      );
+    }
+
+    _alarmOpen = true;
+    showRingingAlarmModal(
+      context,
+      title: task.title,
+      subtitle: subtitle.isEmpty ? 'Scheduled task reminder' : subtitle,
+      ringToneLabel: store.ringToneLabel,
+      onSnoozeMinutes: (mins) {
+        store.snoozeTodo(task.id, mins);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Snoozed "${task.title}" for $mins min.')),
+          );
+        }
+      },
+      onMarkDone: () => store.toggleTodo(task.id),
+      onDismiss: () => store.clearTodoSnooze(task.id),
+    ).whenComplete(() => _alarmOpen = false);
+  }
 
   Widget _activePage() {
     final page = switch (store.activeTab) {

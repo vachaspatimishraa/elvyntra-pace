@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/models.dart';
+import '../services/reminder_bridge.dart';
 import '../state/pace_store.dart';
 import '../theme/pace_theme.dart';
 import '../widgets/focus_alarm_modal.dart';
@@ -99,18 +100,76 @@ class _TodoViewState extends State<TodoView> {
                 ),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<int?>(
-                  initialValue: reminderOffset,
-                  decoration: const InputDecoration(labelText: 'Reminder offset'),
-                  items: reminderOffsetLabels.entries
-                      .map((e) => DropdownMenuItem<int?>(value: e.key, child: Text(e.value)))
-                      .toList(),
-                  onChanged: (v) => setModalState(() => reminderOffset = v),
+                  initialValue: reminderOffsetLabels.containsKey(reminderOffset) ? reminderOffset : -1,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Remind me before due time'),
+                  items: [
+                    ...reminderOffsetLabels.entries.map(
+                      (e) => DropdownMenuItem<int?>(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis)),
+                    ),
+                    DropdownMenuItem<int?>(
+                      value: -1,
+                      child: Text(
+                        (reminderOffset != null && !reminderOffsetLabels.containsKey(reminderOffset))
+                            ? 'Custom (${formatReminderOffset(reminderOffset)})'
+                            : 'Custom time before…',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                  onChanged: (v) async {
+                    if (v == -1) {
+                      final ctrl = TextEditingController(
+                        text: (reminderOffset != null && reminderOffset! > 0) ? '$reminderOffset' : '45',
+                      );
+                      final customVal = await showDialog<int>(
+                        context: ctx,
+                        builder: (dCtx) => AlertDialog(
+                          title: const Text('Custom Reminder Time'),
+                          content: TextField(
+                            controller: ctrl,
+                            autofocus: true,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Minutes before due time (0 = exact time)',
+                              hintText: 'e.g. 5, 10, 45, 60, 120',
+                              suffixText: 'min',
+                            ),
+                            onSubmitted: (_) {
+                              final parsed = int.tryParse(ctrl.text.trim());
+                              if (parsed != null && parsed >= 0 && parsed <= 10080) {
+                                Navigator.pop(dCtx, parsed);
+                              }
+                            },
+                          ),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(dCtx), child: const Text('Cancel')),
+                            ElevatedButton(
+                              onPressed: () {
+                                final parsed = int.tryParse(ctrl.text.trim());
+                                if (parsed != null && parsed >= 0 && parsed <= 10080) {
+                                  Navigator.pop(dCtx, parsed);
+                                }
+                              },
+                              child: const Text('Set'),
+                            ),
+                          ],
+                        ),
+                      );
+                      ctrl.dispose();
+                      if (customVal != null) {
+                        setModalState(() => reminderOffset = customVal);
+                      }
+                    } else {
+                      setModalState(() => reminderOffset = v);
+                    }
+                  },
                 ),
                 const SizedBox(height: 6),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Ring phone alarm', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-                  subtitle: const Text('Alerts with Snooze 5m / Mark Done / Stop', style: TextStyle(fontSize: 11.5)),
+                  title: const Text('Ring notification tone', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                  subtitle: const Text('Shows notification + Snooze (2m, 5m, 10m, Custom)', style: TextStyle(fontSize: 11.5)),
                   value: ringAlarm,
                   onChanged: (v) => setModalState(() => ringAlarm = v),
                 ),
@@ -143,6 +202,9 @@ class _TodoViewState extends State<TodoView> {
                       priority: priority,
                       completed: existing?.completed ?? false,
                     );
+                    if (reminderOffset != null) {
+                      requestReminderPermission();
+                    }
                     if (existing == null) {
                       widget.store.addTodo(task);
                       _quickCtrl.clear();
@@ -352,18 +414,48 @@ class _TodoViewState extends State<TodoView> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text('Upcoming Reminders', style: Theme.of(context).textTheme.titleMedium),
-                              TextButton(
-                                onPressed: () => showRingingAlarmModal(
-                                  context,
-                                  title: upcomingAlarms.isNotEmpty
-                                      ? upcomingAlarms.first.title
-                                      : 'Test Reminder Alarm',
-                                  subtitle: 'Previewing ${widget.store.ringToneLabel}',
-                                  ringToneLabel: widget.store.ringToneLabel,
-                                  onSnooze: () => ScaffoldMessenger.of(context)
-                                      .showSnackBar(const SnackBar(content: Text('Snoozed for 5 min'))),
+                              Expanded(
+                                child: Text(
+                                  'Upcoming Reminders',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.titleMedium,
                                 ),
+                              ),
+                              TextButton(
+                                onPressed: () async {
+                                  await requestReminderPermission();
+                                  showOsNotification(
+                                    title: upcomingAlarms.isNotEmpty
+                                        ? 'Pace Reminder: ${upcomingAlarms.first.title}'
+                                        : 'Pace Test Reminder',
+                                    body: 'Ringtone & notification drawer preview',
+                                    tag: 'pace-preview',
+                                  );
+                                  playReminderTone(
+                                    tone: widget.store.notifications.ringTone,
+                                    repeat: widget.store.notifications.repeatUntilDismissed,
+                                  );
+                                  if (!context.mounted) return;
+                                  await showRingingAlarmModal(
+                                    context,
+                                    title: upcomingAlarms.isNotEmpty
+                                        ? upcomingAlarms.first.title
+                                        : 'Test Reminder Alarm',
+                                    subtitle: 'Previewing ${widget.store.ringToneLabel}',
+                                    ringToneLabel: widget.store.ringToneLabel,
+                                    onSnoozeMinutes: (mins) {
+                                      if (upcomingAlarms.isNotEmpty) {
+                                        widget.store.snoozeTodo(upcomingAlarms.first.id, mins);
+                                      }
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(content: Text('Snoozed for $mins min')),
+                                        );
+                                      }
+                                    },
+                                  );
+                                },
                                 child: Text('Test Ring', style: TextStyle(fontSize: 12, color: tk.limeText, fontWeight: FontWeight.w700)),
                               ),
                             ],
@@ -523,8 +615,8 @@ class _TodoCard extends StatelessWidget {
                       if (todo.reminderOffsetMins != null)
                         _TagChip(
                           text: todo.ringAlarm
-                              ? 'Alarm · ${reminderOffsetLabels[todo.reminderOffsetMins] ?? '${todo.reminderOffsetMins}m'}'
-                              : (reminderOffsetLabels[todo.reminderOffsetMins] ?? '${todo.reminderOffsetMins}m'),
+                              ? 'Alarm · ${formatReminderOffset(todo.reminderOffsetMins)}'
+                              : formatReminderOffset(todo.reminderOffsetMins),
                           bg: todo.ringAlarm ? tk.limeTint : tk.surface2,
                           fg: todo.ringAlarm ? tk.limeText : tk.textSoft,
                         ),

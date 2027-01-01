@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:elvyntra_pace/main.dart';
+import 'package:elvyntra_pace/models/models.dart';
 import 'package:elvyntra_pace/services/import_export.dart';
 import 'package:elvyntra_pace/state/pace_store.dart';
 
@@ -271,5 +273,106 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Send Verification OTP'), findsOneWidget);
     expect(find.byTooltip('Show password'), findsOneWidget);
+  });
+
+  test('Universal JSON parser handles MBBS subject-array nested format with durations & auto-systems', () {
+    final mbbsJson = jsonEncode([
+      {
+        'subject': 'Anatomy',
+        'totalInfo': 'Total: 2 Units',
+        'units': [
+          {
+            'unit': 'General Anatomy',
+            'duration': '1h 11m (71 min)',
+            'topics': ['How to Approach Anatomy', 'General Anatomy'],
+          },
+          {
+            'unit': 'Cardiovascular System',
+            'duration': '53m',
+            'topics': ['Pericardium and Heart'],
+          },
+        ],
+      },
+      {
+        'subject': 'Physiology',
+        'totalInfo': 'Total: 1 Unit',
+        'units': [
+          {
+            'unit': 'The Cardiovascular System',
+            'duration': '2h',
+            'topics': ['Cardiac Cycle', 'ECG and JVP'],
+          },
+        ],
+      },
+    ]);
+
+    final preview = PaceImportExport.parseImport(filename: 'mbbs.json', content: mbbsJson);
+    expect(preview.tracks.length, 1);
+    expect(preview.tracks.first.subjects.length, 2);
+    expect(preview.totalImportedTopics, 5);
+    // 71 min / 2 topics = 36 min each
+    expect(preview.tracks.first.subjects.first.units.first.topics.first.estMinutes, 36);
+    // 53m / 1 topic = 53 min
+    expect(preview.tracks.first.subjects.first.units[1].topics.first.estMinutes, 53);
+    // Auto-systems detects cross-subject Cardiovascular!
+    expect(preview.systemRules.any((r) => r.name.toLowerCase().contains('cardiovascular')), true);
+  });
+
+  test('Reminder trigger offset (10am - 5m = 9:55am) and custom snooze work accurately', () {
+    final todo = PaceTodo(
+      id: 'rem-1',
+      title: 'Revise ECG',
+      dueDate: '2027-01-05',
+      dueTime: '10:00',
+      reminderOffsetMins: 5,
+      ringAlarm: true,
+    );
+    expect(todo.triggerDateTime, DateTime(2027, 1, 5, 9, 55));
+    expect(formatReminderOffset(0), 'At exact due time');
+    expect(formatReminderOffset(5), '5 min before');
+    expect(formatReminderOffset(45), '45 min before');
+    expect(formatReminderOffset(60), '1 hour before');
+
+    final store = PaceStore()..addTodo(todo);
+    expect(store.takeDueReminders(DateTime(2027, 1, 5, 9, 54)), isEmpty);
+    final fired = store.takeDueReminders(DateTime(2027, 1, 5, 9, 55));
+    expect(fired.length, 1);
+    // Already fired, won't spam twice
+    expect(store.takeDueReminders(DateTime(2027, 1, 5, 9, 56)), isEmpty);
+
+    // Snooze 2 minutes moves trigger forward
+    store.snoozeTodo('rem-1', 2);
+    expect(todo.snoozeUntilMs, isNotNull);
+  });
+
+  testWidgets('PC Lock screen hides keypad by default and unlocks with physical keyboard digits', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    SharedPreferences.setMockInitialValues({});
+    final store = PaceStore();
+    await store.init();
+    store.continueOffline();
+    store.configureAppLock(enabled: true, pin: '4829');
+    store.lockNow();
+
+    await tester.pumpWidget(ElvyntraPaceApp(store: store));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Show keypad'), findsOneWidget);
+    expect(find.text('Type your 4-digit PIN using your keyboard'), findsOneWidget);
+
+    for (final key in [
+      LogicalKeyboardKey.digit4,
+      LogicalKeyboardKey.digit8,
+      LogicalKeyboardKey.digit2,
+      LogicalKeyboardKey.digit9,
+    ]) {
+      await tester.sendKeyEvent(key);
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(store.isLocked, false);
   });
 }

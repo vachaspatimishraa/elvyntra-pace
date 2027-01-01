@@ -1,113 +1,233 @@
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
+import '../services/reminder_bridge.dart';
 import '../theme/pace_theme.dart';
 
 /// Full-screen ringing Alarm Modal triggered by task reminders or Focus Timer completion.
+/// Supports snooze presets (2m, 5m, 10m, 15m) and Custom snooze minutes!
 Future<void> showRingingAlarmModal(
   BuildContext context, {
   required String title,
   required String subtitle,
   required String ringToneLabel,
   VoidCallback? onSnooze,
+  void Function(int minutes)? onSnoozeMinutes,
   VoidCallback? onMarkDone,
+  VoidCallback? onDismiss,
 }) {
   return showDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (ctx) => Dialog.fullscreen(
+    builder: (ctx) => _RingingAlarmDialog(
+      title: title,
+      subtitle: subtitle,
+      ringToneLabel: ringToneLabel,
+      onSnooze: onSnooze,
+      onSnoozeMinutes: onSnoozeMinutes,
+      onMarkDone: onMarkDone,
+      onDismiss: onDismiss,
+    ),
+  );
+}
+
+class _RingingAlarmDialog extends StatelessWidget {
+  const _RingingAlarmDialog({
+    required this.title,
+    required this.subtitle,
+    required this.ringToneLabel,
+    this.onSnooze,
+    this.onSnoozeMinutes,
+    this.onMarkDone,
+    this.onDismiss,
+  });
+
+  final String title;
+  final String subtitle;
+  final String ringToneLabel;
+  final VoidCallback? onSnooze;
+  final void Function(int minutes)? onSnoozeMinutes;
+  final VoidCallback? onMarkDone;
+  final VoidCallback? onDismiss;
+
+  Future<void> _pickCustomSnooze(BuildContext ctx) async {
+    final ctrl = TextEditingController(text: '7');
+    final chosen = await showDialog<int>(
+      context: ctx,
+      builder: (dCtx) => AlertDialog(
+        title: const Text('Custom Snooze'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(
+            labelText: 'Snooze duration (minutes)',
+            suffixText: 'min',
+          ),
+          onSubmitted: (_) {
+            final v = int.tryParse(ctrl.text.trim());
+            if (v != null && v >= 1 && v <= 240) Navigator.pop(dCtx, v);
+          },
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dCtx), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () {
+              final v = int.tryParse(ctrl.text.trim());
+              if (v != null && v >= 1 && v <= 240) Navigator.pop(dCtx, v);
+            },
+            child: const Text('Snooze'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (chosen != null && ctx.mounted) {
+      stopReminderTone();
+      Navigator.pop(ctx);
+      onSnoozeMinutes?.call(chosen);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasSnooze = onSnoozeMinutes != null || onSnooze != null;
+    return Dialog.fullscreen(
       backgroundColor: PaceColors.carbon,
       child: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(28),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 88,
-                height: 88,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: PaceColors.lime.withValues(alpha: 0.16),
-                  border: Border.all(color: PaceColors.lime, width: 2),
-                ),
-                child: const Icon(Icons.alarm_on_rounded, size: 42, color: PaceColors.lime),
-              ),
-              const SizedBox(height: 24),
-              Text(
-                'REMINDER · $ringToneLabel',
-                style: const TextStyle(
-                  color: PaceColors.limeSoft,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.4,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                subtitle,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: PaceColors.slate300, fontSize: 15),
-              ),
-              const SizedBox(height: 40),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 340),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (onMarkDone != null) ...[
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: PaceColors.lime,
-                          foregroundColor: PaceColors.carbon,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                        ),
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          onMarkDone();
-                        },
-                        icon: const Icon(Icons.check_rounded),
-                        label: const Text('Mark Done', maxLines: 1, softWrap: false),
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    if (onSnooze != null) ...[
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.white,
-                          side: const BorderSide(color: PaceColors.slate600),
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                        ),
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          onSnooze();
-                        },
-                        icon: const Icon(Icons.snooze_rounded),
-                        label: const Text('Snooze 5 min', maxLines: 1, softWrap: false),
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      child: const Text(
-                        'Stop Ringing',
-                        style: TextStyle(color: PaceColors.slate300, fontWeight: FontWeight.w600),
-                      ),
+          child: Center(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 88,
+                    height: 88,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: PaceColors.lime.withValues(alpha: 0.16),
+                      border: Border.all(color: PaceColors.lime, width: 2),
                     ),
-                  ],
-                ),
+                    child: const Icon(Icons.alarm_on_rounded, size: 42, color: PaceColors.lime),
+                  ),
+                  const SizedBox(height: 22),
+                  Text(
+                    'REMINDER · $ringToneLabel',
+                    style: const TextStyle(
+                      color: PaceColors.limeSoft,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white, fontSize: 25, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    subtitle,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: PaceColors.slate300, fontSize: 14.5),
+                  ),
+                  const SizedBox(height: 34),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 360),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (onMarkDone != null) ...[
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: PaceColors.lime,
+                              foregroundColor: PaceColors.carbon,
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                            ),
+                            onPressed: () {
+                              stopReminderTone();
+                              Navigator.pop(context);
+                              onMarkDone!();
+                            },
+                            icon: const Icon(Icons.check_rounded),
+                            label: const Text('Mark Done', maxLines: 1, softWrap: false),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+                        if (hasSnooze) ...[
+                          const Text(
+                            'SNOOZE FOR',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: PaceColors.slate300,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.1,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final mins in [2, 5, 10, 15])
+                                OutlinedButton(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: Colors.white,
+                                    side: const BorderSide(color: PaceColors.slate600),
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                  ),
+                                  onPressed: () {
+                                    stopReminderTone();
+                                    Navigator.pop(context);
+                                    if (onSnoozeMinutes != null) {
+                                      onSnoozeMinutes!(mins);
+                                    } else {
+                                      onSnooze?.call();
+                                    }
+                                  },
+                                  child: Text('${mins}m'),
+                                ),
+                              if (onSnoozeMinutes != null)
+                                OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: PaceColors.limeSoft,
+                                    side: const BorderSide(color: PaceColors.lime),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                  ),
+                                  onPressed: () => _pickCustomSnooze(context),
+                                  icon: const Icon(Icons.snooze_rounded, size: 15),
+                                  label: const Text('Custom'),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+                        TextButton(
+                          onPressed: () {
+                            stopReminderTone();
+                            Navigator.pop(context);
+                            onDismiss?.call();
+                          },
+                          child: const Text(
+                            'Stop Ringing',
+                            style: TextStyle(color: PaceColors.slate300, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Compact 25-min Focus Timer card with slashed-zero tabular figures (UI Polish #7).

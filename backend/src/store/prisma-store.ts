@@ -520,109 +520,109 @@ export class PrismaPaceStore implements IPaceStore {
       todos: StoredTodo[];
     },
   ): Promise<void> {
-    await this.prisma.$transaction(async (tx) => {
-      // Clear existing user data cleanly in FK-safe order
-      await tx.stageProgress.deleteMany({ where: { userId } });
-      await tx.todo.deleteMany({ where: { userId } });
-      await tx.track.deleteMany({ where: { userId } });
+    const validTrackIds = new Set<string>();
+    const validTopicIds = new Set<string>();
 
-      const validTrackIds = new Set<string>();
-      const validTopicIds = new Set<string>();
+    const trackRows: Prisma.TrackCreateManyInput[] = [];
+    const subjectRows: Prisma.SubjectCreateManyInput[] = [];
+    const unitRows: Prisma.UnitCreateManyInput[] = [];
+    const topicRows: Prisma.TopicCreateManyInput[] = [];
 
-      for (let tIdx = 0; tIdx < snapshot.tracks.length; tIdx++) {
-        const tr = snapshot.tracks[tIdx];
-        validTrackIds.add(tr.id);
-        await tx.track.create({
-          data: {
-            id: tr.id,
-            userId,
-            title: tr.title,
-            description: tr.description,
-            targetDate: tr.targetDate ? new Date(tr.targetDate) : null,
-            weightMode: tr.weightMode,
-            stagePreset: tr.stagePreset as unknown as Prisma.InputJsonValue,
-            sortOrder: tIdx,
-          },
-        });
-        for (let sIdx = 0; sIdx < tr.subjects.length; sIdx++) {
-          const s = tr.subjects[sIdx];
-          await tx.subject.create({
-            data: { id: s.id, trackId: tr.id, name: s.name, sortOrder: sIdx },
-          });
-          for (let uIdx = 0; uIdx < s.units.length; uIdx++) {
-            const u = s.units[uIdx];
-            await tx.unit.create({
-              data: { id: u.id, subjectId: s.id, name: u.name, sortOrder: uIdx },
+    for (let tIdx = 0; tIdx < snapshot.tracks.length; tIdx++) {
+      const tr = snapshot.tracks[tIdx];
+      validTrackIds.add(tr.id);
+      trackRows.push({
+        id: tr.id,
+        userId,
+        title: tr.title,
+        description: tr.description,
+        targetDate: tr.targetDate ? new Date(tr.targetDate) : null,
+        weightMode: tr.weightMode,
+        stagePreset: tr.stagePreset as unknown as Prisma.InputJsonValue,
+        sortOrder: tIdx,
+      });
+      for (let sIdx = 0; sIdx < tr.subjects.length; sIdx++) {
+        const s = tr.subjects[sIdx];
+        subjectRows.push({ id: s.id, trackId: tr.id, name: s.name, sortOrder: sIdx });
+        for (let uIdx = 0; uIdx < s.units.length; uIdx++) {
+          const u = s.units[uIdx];
+          unitRows.push({ id: u.id, subjectId: s.id, name: u.name, sortOrder: uIdx });
+          for (let tpIdx = 0; tpIdx < u.topics.length; tpIdx++) {
+            const tp = u.topics[tpIdx];
+            validTopicIds.add(tp.id);
+            topicRows.push({
+              id: tp.id,
+              unitId: u.id,
+              title: tp.title,
+              estMinutes: tp.estMinutes,
+              phase: tp.phase,
+              tags: tp.tags,
+              sortOrder: tpIdx,
             });
-            if (u.topics.length > 0) {
-              await tx.topic.createMany({
-                data: u.topics.map((tp, tpIdx) => {
-                  validTopicIds.add(tp.id);
-                  return {
-                    id: tp.id,
-                    unitId: u.id,
-                    title: tp.title,
-                    estMinutes: tp.estMinutes,
-                    phase: tp.phase,
-                    tags: tp.tags,
-                    sortOrder: tpIdx,
-                  };
-                }),
-              });
-            }
           }
         }
       }
+    }
 
-      const rules = snapshot.systemRules.filter((r) => validTrackIds.has(r.trackId));
-      if (rules.length > 0) {
-        await tx.systemRule.createMany({
-          data: rules.map((r) => ({
-            id: r.id,
-            trackId: r.trackId,
-            name: r.name,
-            phase: r.phase,
-            colorHex: r.colorHex || '#D97706',
-            matchTags: r.matchTags,
-            matchKeywords: r.matchKeywords,
-          })),
-          skipDuplicates: true,
-        });
-      }
+    const ruleRows = snapshot.systemRules
+      .filter((r) => validTrackIds.has(r.trackId))
+      .map((r) => ({
+        id: r.id,
+        trackId: r.trackId,
+        name: r.name,
+        phase: r.phase,
+        colorHex: r.colorHex || '#D97706',
+        matchTags: r.matchTags,
+        matchKeywords: r.matchKeywords,
+      }));
 
-      const now = new Date();
-      const stageRows = snapshot.completedStages.filter((st) => validTopicIds.has(st.topicId));
-      if (stageRows.length > 0) {
-        await tx.stageProgress.createMany({
-          data: stageRows.map((st) => ({
-            userId,
-            topicId: st.topicId,
-            stageKey: st.stageKey,
-            completedAt: now,
-          })),
-          skipDuplicates: true,
-        });
-      }
+    const now = new Date();
+    const stageRows = snapshot.completedStages
+      .filter((st) => validTopicIds.has(st.topicId))
+      .map((st) => ({
+        userId,
+        topicId: st.topicId,
+        stageKey: st.stageKey,
+        completedAt: now,
+      }));
 
-      if (snapshot.todos.length > 0) {
-        await tx.todo.createMany({
-          data: snapshot.todos.map((td) => ({
-            id: td.id,
-            userId,
-            topicId: td.topicId && validTopicIds.has(td.topicId) ? td.topicId : null,
-            stageKey: td.stageKey,
-            title: td.title,
-            dueDate: td.dueDate,
-            dueTime: td.dueTime,
-            reminderOffsetMins: td.reminderOffsetMins,
-            ringAlarm: td.ringAlarm,
-            priority: td.priority,
-            completedAt: td.completedAt ? new Date(td.completedAt) : null,
-          })),
-          skipDuplicates: true,
-        });
-      }
-    });
+    const todoRows = snapshot.todos.map((td) => ({
+      id: td.id,
+      userId,
+      topicId: td.topicId && validTopicIds.has(td.topicId) ? td.topicId : null,
+      stageKey: td.stageKey,
+      title: td.title,
+      dueDate: td.dueDate,
+      dueTime: td.dueTime,
+      reminderOffsetMins: td.reminderOffsetMins,
+      ringAlarm: td.ringAlarm,
+      priority: td.priority,
+      completedAt: td.completedAt ? new Date(td.completedAt) : null,
+    }));
+
+    // Batched createMany (only ~7 queries instead of 200+ for huge 1,100-topic syllabi!)
+    await this.prisma.$transaction(
+      async (tx) => {
+        await tx.stageProgress.deleteMany({ where: { userId } });
+        await tx.todo.deleteMany({ where: { userId } });
+        await tx.track.deleteMany({ where: { userId } });
+
+        if (trackRows.length > 0) await tx.track.createMany({ data: trackRows, skipDuplicates: true });
+        if (subjectRows.length > 0) await tx.subject.createMany({ data: subjectRows, skipDuplicates: true });
+        if (unitRows.length > 0) await tx.unit.createMany({ data: unitRows, skipDuplicates: true });
+        for (let i = 0; i < topicRows.length; i += 500) {
+          await tx.topic.createMany({ data: topicRows.slice(i, i + 500), skipDuplicates: true });
+        }
+        if (ruleRows.length > 0) await tx.systemRule.createMany({ data: ruleRows, skipDuplicates: true });
+        for (let i = 0; i < stageRows.length; i += 500) {
+          await tx.stageProgress.createMany({ data: stageRows.slice(i, i + 500), skipDuplicates: true });
+        }
+        for (let i = 0; i < todoRows.length; i += 500) {
+          await tx.todo.createMany({ data: todoRows.slice(i, i + 500), skipDuplicates: true });
+        }
+      },
+      { timeout: 30000, maxWait: 10000 },
+    );
   }
 
   async listPublishedTemplates(limit: number, offset: number): Promise<{ items: StoredTemplatePack[]; total: number }> {

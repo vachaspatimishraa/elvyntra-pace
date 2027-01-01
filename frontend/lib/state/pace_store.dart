@@ -152,6 +152,8 @@ class PaceStore extends ChangeNotifier {
   static const _legacyDemoRuleIds = {'sys-cardio', 'sys-neuro'};
   static const _legacyDemoTodoIds = {'todo-seed-1', 'todo-seed-2'};
 
+  final Set<String> _firedReminders = {};
+
   void _clearWorkspaceData() {
     tracks = [];
     activeTrackId = '';
@@ -160,6 +162,54 @@ class PaceStore extends ChangeNotifier {
     todos = [];
     lastSyncedAt = null;
     _lastDeleted = null;
+    _firedReminders.clear();
+  }
+
+  Future<void> flushCloudSync() async {
+    _syncTimer?.cancel();
+    _syncTimer = null;
+    if (authMode == AppAuthMode.signedIn && accessToken != null && accessToken!.isNotEmpty) {
+      await pushCloudSnapshot();
+    }
+  }
+
+  /// Returns due uncompleted reminders that haven't fired yet (checked periodically by AppShell).
+  List<PaceTodo> takeDueReminders([DateTime? nowOverride]) {
+    if (!notifications.masterEnabled || !notifications.taskReminders) return const [];
+    final now = nowOverride ?? DateTime.now();
+    final due = <PaceTodo>[];
+    for (final t in todos) {
+      if (t.completed) continue;
+      final trig = t.triggerDateTime;
+      if (trig == null) continue;
+      final key = '${t.id}@${trig.millisecondsSinceEpoch}';
+      if (_firedReminders.contains(key)) continue;
+      // Fire if due now or within the last 15 minutes (so brief tab switches don't miss reminders!)
+      final diffMs = now.difference(trig).inMilliseconds;
+      if (diffMs >= 0 && diffMs <= 15 * 60 * 1000) {
+        _firedReminders.add(key);
+        due.add(t);
+      }
+    }
+    return due;
+  }
+
+  void snoozeTodo(String id, int minutes) {
+    final idx = todos.indexWhere((t) => t.id == id);
+    if (idx == -1) return;
+    final target = DateTime.now().add(Duration(minutes: minutes));
+    todos[idx].snoozeUntilMs = target.millisecondsSinceEpoch;
+    _firedReminders.removeWhere((k) => k.startsWith('$id@'));
+    _persist();
+    notifyListeners();
+  }
+
+  void clearTodoSnooze(String id) {
+    final idx = todos.indexWhere((t) => t.id == id);
+    if (idx == -1) return;
+    todos[idx].snoozeUntilMs = null;
+    _persist();
+    notifyListeners();
   }
 
   Future<void> pullCloudSnapshot() async {
@@ -171,19 +221,35 @@ class PaceStore extends ChangeNotifier {
       final rawStages = res['completedStages'] as List<dynamic>? ?? const [];
       final rawTodos = res['todos'] as List<dynamic>? ?? const [];
 
-      final loadedTracks = rawTracks
+      final allTracks = rawTracks
           .whereType<Map<String, dynamic>>()
           .map(PaceTrack.fromJson)
           .toList();
-      final loadedRules = rawRules
+      final loadedTracks = allTracks.where((tr) => !_legacyDemoTrackIds.contains(tr.id)).toList();
+
+      final allRules = rawRules
           .whereType<Map<String, dynamic>>()
           .map(PaceSystemRule.fromJson)
           .toList();
-      final loadedStages = rawStages.whereType<String>().toSet();
-      final loadedTodos = rawTodos
+      final loadedRules = allRules
+          .where((r) => !_legacyDemoRuleIds.contains(r.id) && !_legacyDemoTrackIds.contains(r.trackId))
+          .toList();
+
+      final allStages = rawStages.whereType<String>().toSet();
+      final loadedStages = allStages
+          .where((k) => !_legacyDemoTopicIds.contains(k.split('::').first))
+          .toSet();
+
+      final allTodos = rawTodos
           .whereType<Map<String, dynamic>>()
           .map(PaceTodo.fromJson)
           .toList();
+      final loadedTodos = allTodos.where((t) => !_legacyDemoTodoIds.contains(t.id)).toList();
+
+      final hadLegacyDemoInCloud = loadedTracks.length != allTracks.length ||
+          loadedRules.length != allRules.length ||
+          loadedStages.length != allStages.length ||
+          loadedTodos.length != allTodos.length;
 
       // Always mirror the signed-in user's cloud state cleanly (never upload stale local/demo data).
       tracks = loadedTracks;
@@ -201,6 +267,11 @@ class PaceStore extends ChangeNotifier {
       await _persist(syncCloud: false);
       _suppressSync = false;
       notifyListeners();
+
+      // Permanently scrub any old demo records that were accidentally uploaded earlier (e.g. vachaspatimishraaa@gmail.com).
+      if (hadLegacyDemoInCloud) {
+        unawaited(pushCloudSnapshot());
+      }
     } catch (_) {
       // Keep local state silently if cloud is unreachable or sleeping.
     }
@@ -388,15 +459,20 @@ class PaceStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void logout() {
+  Future<void> logout() async {
+    // Flush any pending edits/deletes BEFORE clearing auth tokens so deleted data never returns!
+    if (_syncTimer != null) {
+      await flushCloudSync();
+    }
     _syncTimer?.cancel();
+    _syncTimer = null;
     _clearWorkspaceData();
     authMode = AppAuthMode.unset;
     currentUser = null;
     accessToken = null;
     api.accessToken = null;
     activeTab = 0;
-    _persist(syncCloud: false);
+    await _persist(syncCloud: false);
     notifyListeners();
   }
 
@@ -545,7 +621,8 @@ class PaceStore extends ChangeNotifier {
       }
     }
     if (activeTrackId == trackId) activeTrackId = tracks.isEmpty ? '' : tracks.first.id;
-    _persist();
+    _persist(syncCloud: false);
+    unawaited(flushCloudSync());
     notifyListeners();
     return true;
   }
@@ -662,7 +739,8 @@ class PaceStore extends ChangeNotifier {
         t.stageKey = null;
       }
     }
-    _persist();
+    _persist(syncCloud: false);
+    unawaited(flushCloudSync());
     notifyListeners();
   }
 
@@ -705,7 +783,8 @@ class PaceStore extends ChangeNotifier {
         t.stageKey = null;
       }
     }
-    _persist();
+    _persist(syncCloud: false);
+    unawaited(flushCloudSync());
     notifyListeners();
   }
 
@@ -765,7 +844,8 @@ class PaceStore extends ChangeNotifier {
         t.stageKey = null;
       }
     }
-    _persist();
+    _persist(syncCloud: false);
+    unawaited(flushCloudSync());
     notifyListeners();
   }
 
@@ -859,7 +939,9 @@ class PaceStore extends ChangeNotifier {
     final idx = todos.indexWhere((t) => t.id == id);
     if (idx == -1) return;
     _lastDeleted = todos.removeAt(idx);
-    _persist();
+    _firedReminders.removeWhere((k) => k.startsWith('$id@'));
+    _persist(syncCloud: false);
+    unawaited(flushCloudSync());
     notifyListeners();
   }
 

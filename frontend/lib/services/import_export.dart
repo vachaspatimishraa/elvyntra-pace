@@ -212,8 +212,68 @@ class PaceImportExport {
       );
       if (!isCoreBucket) phaseIdx++;
     }
+
+    // If imported JSON had no explicit category tags (e.g. MBBS 19-subject JSON), auto-group recurring unit themes!
+    if (rules.isEmpty) {
+      final unitHits = <String, Set<String>>{};
+      final allSubUnitNames = subjects
+          .expand((s) => s.units.map((u) => (sub: s.name, unit: u.name.trim())))
+          .toList();
+      const skipGeneric = {'videos', 'general', 'miscellaneous', 'unit 1', 'introduction', 'overview', 'basics'};
+      for (final entry in allSubUnitNames) {
+        final norm = entry.unit
+            .replaceAll(RegExp(r'\s*-\s*(videos|e\d+)$', caseSensitive: false), '')
+            .replaceAll(RegExp(r'^unit\s*\d+\s*[:\-]\s*', caseSensitive: false), '')
+            .replaceAll(RegExp(r'^the\s+', caseSensitive: false), '')
+            .trim();
+        if (norm.length < 4 || skipGeneric.contains(norm.toLowerCase())) continue;
+        unitHits.putIfAbsent(norm, () => <String>{}).add(entry.sub);
+      }
+      final recurring = unitHits.entries.where((e) => e.value.length >= 2).toList()
+        ..sort((a, b) => b.value.length.compareTo(a.value.length));
+      var rIdx = 1;
+      for (final entry in recurring.take(14)) {
+        final coreWord = entry.key.split(RegExp(r'\s+')).firstWhere(
+              (w) => w.length >= 4 && !{'the', 'and', 'with', 'system', 'general', 'basic', 'basics'}.contains(w.toLowerCase()),
+              orElse: () => entry.key,
+            );
+        rules.add(
+          PaceSystemRule(
+            id: 'sys-$trackId-${_slug(entry.key)}',
+            trackId: trackId,
+            name: entry.key,
+            phase: rIdx <= 5 ? 1 : (rIdx <= 10 ? 2 : 3),
+            tags: const [],
+            keywords: [coreWord.toLowerCase()],
+          ),
+        );
+        rIdx++;
+      }
+    }
     return rules;
   }
+
+  /// Parses flexible duration strings: `"1h 11m (71 min)"` -> 71, `"53m"` -> 53, `"7h"` -> 420, `45` -> 45.
+  static int? _parseDurationMinutes(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is num) return raw > 0 ? raw.round() : null;
+    final s = raw.toString().trim();
+    if (s.isEmpty) return null;
+    final paren = RegExp(r'\((\d+(?:\.\d+)?)\s*min', caseSensitive: false).firstMatch(s);
+    if (paren != null) return double.tryParse(paren.group(1)!)?.round();
+    final hm = RegExp(r'(\d+)\s*h(?:ours?|rs?)?', caseSensitive: false).firstMatch(s);
+    final mm = RegExp(r'(\d+)\s*m(?:in(?:utes?|s)?)?', caseSensitive: false).firstMatch(s);
+    if (hm != null || mm != null) {
+      final total = (hm != null ? int.parse(hm.group(1)!) * 60 : 0) + (mm != null ? int.parse(mm.group(1)!) : 0);
+      return total > 0 ? total : null;
+    }
+    final numOnly = double.tryParse(s);
+    return (numOnly != null && numOnly > 0) ? numOnly.round() : null;
+  }
+
+  /// Checks if a Map looks like a nested subject/module containing units or chapters or topics.
+  static bool _hasNestedChildren(Map<String, dynamic> m) =>
+      m['units'] is List || m['chapters'] is List || m['modules'] is List || m['lessons'] is List || m['topics'] is List || m['sections'] is List;
 
   static ImportPreview _parseJson(
     String raw, {
@@ -225,11 +285,37 @@ class PaceImportExport {
     try {
       decoded = jsonDecode(raw);
     } catch (_) {
-      throw ImportValidationException('Invalid JSON syntax. Check the file (ensure only one valid JSON object or array is pasted).');
+      throw ImportValidationException(
+        'Invalid JSON syntax. Make sure you paste one complete JSON array [...] or object {...} at a time.',
+      );
     }
 
-    // FORMAT 1: Flat Syllabus Array: [{ Group, Unit, Topic, Minutes, Tags }]
+    // LIST HANDLING: Auto-detect Nested Subject Array vs Flat Syllabus Array!
     if (decoded is List) {
+      if (decoded.isEmpty) {
+        throw ImportValidationException('JSON array is empty.');
+      }
+      final firstMap = decoded.whereType<Map<String, dynamic>>().firstOrNull;
+      if (firstMap != null && _hasNestedChildren(firstMap) && firstMap['Topic'] == null && firstMap['topic'] == null) {
+        return _parseNestedUniversitySyllabus(
+          {'subjects': decoded},
+          customTrackTitle: customTrackTitle,
+          customTrackDescription: customTrackDescription,
+          customStages: customStages,
+        );
+      }
+      // List of plain strings -> single unit track
+      if (decoded.every((e) => e is String)) {
+        final rows = decoded
+            .map((e) => <String, dynamic>{'Group': customTrackTitle?.isNotEmpty == true ? customTrackTitle : 'General', 'Unit': 'Unit 1', 'Topic': e.toString(), 'Minutes': 30})
+            .toList();
+        return _parseFlatSyllabusList(
+          rows,
+          customTrackTitle: customTrackTitle,
+          customTrackDescription: customTrackDescription,
+          customStages: customStages,
+        );
+      }
       return _parseFlatSyllabusList(
         decoded,
         customTrackTitle: customTrackTitle,
@@ -240,21 +326,99 @@ class PaceImportExport {
 
     if (decoded is! Map<String, dynamic>) {
       throw ImportValidationException(
-        'JSON must be a Backup object, Nested University Syllabus object ("subjects": [...]), or Flat Syllabus array ([{ Group, Unit, Topic, Minutes, Tags }]).',
+        'JSON must be an object {...} or array [...] containing your syllabus or tasks.',
       );
     }
 
-    // FORMAT 2: Nested University / Course Syllabus JSON ({ subjects: [{ units: [{ topics: [...] }] }] })
-    if (decoded['subjects'] is List) {
-      return _parseNestedUniversitySyllabus(
-        decoded,
-        customTrackTitle: customTrackTitle,
-        customTrackDescription: customTrackDescription,
-        customStages: customStages,
-      );
+    // Standard Pace Backup JSON ({ tracks, systemRules, todos, completedStages })
+    final isBackup = decoded['tracks'] is List || decoded['todos'] is List || decoded['completedStages'] is List;
+    if (!isBackup) {
+      // Nested wrapper under any common key: subjects, courses, modules, syllabus, data, items, chapters
+      for (final key in ['subjects', 'courses', 'modules', 'syllabus', 'chapters', 'items', 'data']) {
+        final v = decoded[key];
+        if (v is List && v.isNotEmpty) {
+          final first = v.whereType<Map<String, dynamic>>().firstOrNull;
+          if (first != null && (_hasNestedChildren(first) || first['subject'] != null || first['subject_name'] != null || first['name'] != null || first['title'] != null)) {
+            if (key == 'subjects' || _hasNestedChildren(first)) {
+              return _parseNestedUniversitySyllabus(
+                {...decoded, 'subjects': v},
+                customTrackTitle: customTrackTitle,
+                customTrackDescription: customTrackDescription,
+                customStages: customStages,
+              );
+            }
+            return _parseFlatSyllabusList(
+              v,
+              customTrackTitle: customTrackTitle,
+              customTrackDescription: customTrackDescription,
+              customStages: customStages,
+            );
+          }
+          if (v.every((e) => e is String)) {
+            return _parseNestedUniversitySyllabus(
+              {
+                'subjects': [
+                  {
+                    'subject': decoded['title'] ?? decoded['name'] ?? customTrackTitle ?? 'Imported Track',
+                    'units': [
+                      {'unit': key, 'topics': v}
+                    ],
+                  }
+                ]
+              },
+              customTrackTitle: customTrackTitle,
+              customTrackDescription: customTrackDescription,
+              customStages: customStages,
+            );
+          }
+        }
+      }
+
+      // Single subject object: { subject: "...", units: [...] }
+      if (_hasNestedChildren(decoded)) {
+        return _parseNestedUniversitySyllabus(
+          {'subjects': [decoded]},
+          customTrackTitle: customTrackTitle,
+          customTrackDescription: customTrackDescription,
+          customStages: customStages,
+        );
+      }
+
+      // Generic map of { "Subject Name": ["Topic 1", "Topic 2"] } or { "Subject Name": { "Unit": [...] } }
+      final genericSubjects = <Map<String, dynamic>>[];
+      for (final entry in decoded.entries) {
+        if (entry.value is List) {
+          final list = entry.value as List<dynamic>;
+          if (list.isNotEmpty && list.every((e) => e is String)) {
+            genericSubjects.add({
+              'subject': entry.key,
+              'units': [
+                {'unit': 'Unit 1', 'topics': list}
+              ],
+            });
+          } else if (list.whereType<Map<String, dynamic>>().any(_hasNestedChildren)) {
+            genericSubjects.add({'subject': entry.key, 'units': list});
+          }
+        } else if (entry.value is Map<String, dynamic>) {
+          final subMap = entry.value as Map<String, dynamic>;
+          final units = <Map<String, dynamic>>[];
+          subMap.forEach((uName, uVal) {
+            if (uVal is List) units.add({'unit': uName, 'topics': uVal});
+          });
+          if (units.isNotEmpty) genericSubjects.add({'subject': entry.key, 'units': units});
+        }
+      }
+      if (genericSubjects.isNotEmpty) {
+        return _parseNestedUniversitySyllabus(
+          {'subjects': genericSubjects},
+          customTrackTitle: customTrackTitle,
+          customTrackDescription: customTrackDescription,
+          customStages: customStages,
+        );
+      }
     }
 
-    // FORMAT 3: Standard Elvyntra Pace Backup JSON ({ tracks, systemRules, todos, completedStages })
+    // FORMAT 3: Standard Pace Backup JSON ({ tracks, systemRules, todos, completedStages })
     final warnings = <String>[];
     final todos = <PaceTodo>[];
     final rawTodos = decoded['todos'];
@@ -466,41 +630,53 @@ class PaceImportExport {
         warnings.add('Subject #${sIdx + 1} skipped: invalid object.');
         continue;
       }
-      final paperCode = sObj['paper_code']?.toString().trim();
-      final subjectName = (sObj['subject_name'] ?? sObj['name'] ?? 'Subject ${sIdx + 1}').toString().trim();
+      final paperCode = (sObj['paper_code'] ?? sObj['paperCode'] ?? sObj['code'])?.toString().trim();
+      final subjectName = (sObj['subject_name'] ?? sObj['subject'] ?? sObj['name'] ?? sObj['title'] ?? 'Subject ${sIdx + 1}').toString().trim();
       final fullName = (paperCode != null && paperCode.isNotEmpty) ? '$paperCode - $subjectName' : subjectName;
       final category = sObj['category']?.toString().trim();
       final shortCategory = _shortCategory(category);
-      final examDate = sObj['exam_date']?.toString().trim();
+      final examDate = (sObj['exam_date'] ?? sObj['examDate'])?.toString().trim();
 
-      final rawUnits = (sObj['units'] as List<dynamic>?) ?? const [];
+      final rawUnits = (sObj['units'] ??
+              sObj['chapters'] ??
+              sObj['modules'] ??
+              sObj['sections'] ??
+              sObj['lessons'] ??
+              (sObj['topics'] is List ? [sObj] : const [])) as List<dynamic>;
       final units = <PaceUnit>[];
 
       for (var uIdx = 0; uIdx < rawUnits.length; uIdx++) {
         final uObj = rawUnits[uIdx];
         if (uObj is! Map<String, dynamic>) continue;
         final unitNum = (uObj['unit_number'] as num?)?.toInt() ?? (uIdx + 1);
-        final chapterTitle = (uObj['chapter_title'] ?? uObj['name'] ?? 'Unit $unitNum').toString().trim();
-        final unitName = 'Unit $unitNum: $chapterTitle';
-        final lectureHours = (uObj['lecture_hours'] as num?)?.toDouble() ?? 6;
-        final rawTopics = (uObj['topics'] as List<dynamic>?) ?? const [];
+        final rawChapterTitle = (uObj['chapter_title'] ?? uObj['unit'] ?? uObj['name'] ?? uObj['title'] ?? 'Unit $unitNum').toString().trim();
+        final unitName = RegExp(r'^unit\s*\d+', caseSensitive: false).hasMatch(rawChapterTitle) ||
+                uObj['unit_number'] == null
+            ? rawChapterTitle
+            : 'Unit $unitNum: $rawChapterTitle';
+        final unitTotalMins = _parseDurationMinutes(uObj['duration'] ?? uObj['minutes'] ?? uObj['totalMinutes']) ??
+            (((uObj['lecture_hours'] as num?)?.toDouble() ?? 0) > 0
+                ? (((uObj['lecture_hours'] as num).toDouble()) * 60).round()
+                : null);
+        final rawTopics = (uObj['topics'] ?? uObj['chapters'] ?? uObj['lessons'] ?? uObj['items'] ?? const []) as List<dynamic>;
 
-        final expanded = <({String title, int mins})>[];
+        final expanded = <({String title, int? mins})>[];
         for (final tObj in rawTopics) {
           if (tObj is String && tObj.trim().isNotEmpty) {
-            expanded.add((title: tObj.trim(), mins: 45));
+            expanded.add((title: tObj.trim(), mins: null));
           } else if (tObj is Map<String, dynamic>) {
-            final groupTitle = (tObj['topic'] ?? tObj['title'] ?? '').toString().trim();
+            final groupTitle = (tObj['topic'] ?? tObj['title'] ?? tObj['name'] ?? '').toString().trim();
+            final explicitMins = _parseDurationMinutes(tObj['duration'] ?? tObj['minutes'] ?? tObj['estMinutes']);
             final subs = (tObj['subtopics'] as List<dynamic>?) ?? const [];
             if (subs.isEmpty && groupTitle.isNotEmpty) {
-              expanded.add((title: groupTitle, mins: 45));
+              expanded.add((title: groupTitle, mins: explicitMins));
             } else {
               for (final sub in subs) {
                 final subStr = sub.toString().trim();
                 if (subStr.isNotEmpty) {
                   expanded.add((
                     title: groupTitle.isNotEmpty ? '$groupTitle - $subStr' : subStr,
-                    mins: 45,
+                    mins: explicitMins,
                   ));
                 }
               }
@@ -508,12 +684,16 @@ class PaceImportExport {
           }
         }
 
-        final perTopicMins = expanded.isEmpty ? 45 : ((lectureHours * 60) / expanded.length).round().clamp(15, 90);
+        final fallbackPerTopicMins = expanded.isEmpty
+            ? 30
+            : unitTotalMins != null
+                ? (unitTotalMins / expanded.length).round().clamp(5, 240)
+                : 35;
         final baseTags = <String>[
           if (shortCategory.isNotEmpty) shortCategory,
           if (paperCode != null && paperCode.isNotEmpty) paperCode,
           if (examDate != null && examDate.isNotEmpty) 'Exam-$examDate',
-          'Unit-$unitNum',
+          if (uObj['unit_number'] != null) 'Unit-$unitNum',
         ];
 
         final topics = <PaceTopic>[];
@@ -522,7 +702,7 @@ class PaceImportExport {
             PaceTopic(
               id: 'top-$trackId-s$sIdx-u$uIdx-t$tIdx',
               title: expanded[tIdx].title,
-              estMinutes: perTopicMins,
+              estMinutes: expanded[tIdx].mins ?? fallbackPerTopicMins,
               phase: unitNum,
               tags: baseTags,
             ),
