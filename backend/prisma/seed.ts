@@ -5,15 +5,18 @@ import { hashSecret } from '../src/crypto.js';
 const prisma = new PrismaClient();
 
 async function main() {
-  const adminEmail = process.env.SEED_ADMIN_EMAIL || 'mrityunjay@elvyntra.com';
-  const adminPassword = process.env.SEED_ADMIN_PASSWORD || 'Pace@123';
+  const adminEmail = process.env.SEED_ADMIN_EMAIL?.trim();
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD;
+  if (!adminEmail || !adminPassword || adminPassword.length < 8) {
+    throw new Error('Set SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD (min 8 chars) before running seed.');
+  }
 
   const admin = await prisma.user.upsert({
     where: { email: adminEmail.toLowerCase() },
     update: {},
     create: {
       email: adminEmail.toLowerCase(),
-      name: 'Mrityunjay',
+      name: process.env.SEED_ADMIN_NAME?.trim() || 'Admin',
       passwordHash: await hashSecret(adminPassword),
       role: 'SUPER_ADMIN',
       emailVerifiedAt: new Date(),

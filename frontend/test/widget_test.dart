@@ -18,14 +18,18 @@ void main() {
     expect(find.text('Continue with Google'), findsOneWidget);
     expect(find.text('Continue offline without signing up'), findsOneWidget);
     expect(find.text('Forgot password?'), findsOneWidget);
+    expect(find.text('Terms & Conditions'), findsOneWidget);
+    expect(find.text('Privacy Policy'), findsOneWidget);
+    expect(find.textContaining('Demo:'), findsNothing);
+    expect(find.textContaining('Pace@123'), findsNothing);
     expect(find.textContaining('Elvyntra ID'), findsNothing);
 
     await tester.tap(find.text('Continue offline without signing up'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Watch ECG Fundamentals lecture'), findsOneWidget);
     expect(find.text('25:00'), findsOneWidget);
     expect(find.text('Custom'), findsOneWidget);
+    expect(find.text('Watch ECG Fundamentals lecture'), findsNothing);
   });
 
   test('Import rejects .pdf and parses valid CSV & JSON safely', () {
@@ -190,7 +194,7 @@ void main() {
     expect(store.tracks.any((t) => t.id == tr.id), false);
   });
 
-  testWidgets('Syllabus New Track sheet exposes Manual, CSV, and JSON tabs', (tester) async {
+  testWidgets('Syllabus empty state shows Create First Track and opens Manual/CSV/JSON/Custom', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final store = PaceStore();
     await store.init();
@@ -200,10 +204,8 @@ void main() {
     await tester.pumpWidget(ElvyntraPaceApp(store: store));
     await tester.pumpAndSettle();
 
-    expect(find.text('+ New track'), findsOneWidget);
-    expect(find.text('Edit track'), findsOneWidget);
-
-    await tester.tap(find.text('+ New track'));
+    expect(find.text('No syllabus tracks yet'), findsOneWidget);
+    await tester.tap(find.text('Create First Track'));
     await tester.pumpAndSettle();
 
     expect(find.text('Manual'), findsOneWidget);
@@ -219,7 +221,7 @@ void main() {
     expect(find.text('Stage 1 label'), findsOneWidget);
   });
 
-  testWidgets('Settings removes export option and keeps Import Data', (tester) async {
+  testWidgets('Settings removes export option and includes Legal pages', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final store = PaceStore();
     await store.init();
@@ -233,5 +235,7 @@ void main() {
     expect(find.text('Import & Export Data'), findsNothing);
     expect(find.text('Export JSON'), findsNothing);
     expect(find.text('Export PDF Report'), findsNothing);
+    expect(find.text('Terms & Conditions'), findsOneWidget);
+    expect(find.text('Privacy Policy'), findsOneWidget);
   });
 }

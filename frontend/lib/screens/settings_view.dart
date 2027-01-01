@@ -7,6 +7,7 @@ import '../widgets/pace_branding.dart';
 import '../widgets/pace_widgets.dart';
 import 'admin_screen.dart';
 import 'import_export_sheet.dart';
+import 'legal_screen.dart';
 
 class SettingsView extends StatelessWidget {
   const SettingsView({super.key, required this.store});
@@ -61,6 +62,66 @@ class SettingsView extends StatelessWidget {
     detailsCtrl.dispose();
   }
 
+  Future<String?> _promptPinDialog(BuildContext context, {required String title}) async {
+    final pinCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    String? err;
+    final res = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => AlertDialog(
+          title: Text(title),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: pinCtrl,
+                keyboardType: TextInputType.number,
+                obscureText: true,
+                maxLength: 4,
+                decoration: const InputDecoration(labelText: '4-digit PIN'),
+              ),
+              TextField(
+                controller: confirmCtrl,
+                keyboardType: TextInputType.number,
+                obscureText: true,
+                maxLength: 4,
+                decoration: const InputDecoration(labelText: 'Confirm 4-digit PIN'),
+              ),
+              if (err != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(err!, style: TextStyle(color: context.tk.danger, fontSize: 12)),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () {
+                final p = pinCtrl.text.trim();
+                final c = confirmCtrl.text.trim();
+                if (!RegExp(r'^\d{4}$').hasMatch(p)) {
+                  setModalState(() => err = 'Enter exactly 4 digits.');
+                  return;
+                }
+                if (p != c) {
+                  setModalState(() => err = 'PINs do not match.');
+                  return;
+                }
+                Navigator.pop(ctx, p);
+              },
+              child: const Text('Save PIN'),
+            ),
+          ],
+        ),
+      ),
+    );
+    pinCtrl.dispose();
+    confirmCtrl.dispose();
+    return res;
+  }
+
   Future<void> _openFaqDialog(BuildContext context) => showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -71,11 +132,13 @@ class SettingsView extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text('Does it work offline?', style: TextStyle(fontWeight: FontWeight.w700)),
-                Text('Yes. Tap "Continue offline without signing up" on launch — all tasks, tracks & progress stay saved locally.\n'),
+                Text('Yes. Tap "Continue offline without signing up" on launch — all tracks, tasks & progress stay saved locally on your device.\n'),
+                Text('Does my data sync across devices?', style: TextStyle(fontWeight: FontWeight.w700)),
+                Text('Yes. When signed in, your tracks, syllabus progress, systems, and tasks automatically sync to the cloud.\n'),
                 Text('What files can I import?', style: TextStyle(fontWeight: FontWeight.w700)),
                 Text('JSON & CSV only (no PDF import).\n'),
-                Text('Is there an Elvyntra ID?', style: TextStyle(fontWeight: FontWeight.w700)),
-                Text('No. Elvyntra Pace uses email-only sign-in and optional Google sign-in.'),
+                Text('How do I create custom stages?', style: TextStyle(fontWeight: FontWeight.w700)),
+                Text('In Syllabus → + New track (or Edit track) → Stage preset → Custom stages.'),
               ],
             ),
           ),
@@ -145,11 +208,32 @@ class SettingsView extends StatelessWidget {
             _SwitchRow(
               icon: Icons.lock_outline,
               title: 'App Lock (4-digit PIN)',
-              subtitle: store.appLockEnabled ? 'Active · Default PIN 1234' : 'Protect offline study data',
+              subtitle: store.appLockEnabled ? 'Active · Protected with your PIN' : 'Set a custom PIN to protect your data',
               value: store.appLockEnabled,
-              onChanged: (v) => store.configureAppLock(enabled: v, pin: v ? (store.lockPin ?? '1234') : null),
+              onChanged: (v) async {
+                if (v) {
+                  final pin = store.lockPin ?? await _promptPinDialog(context, title: 'Set App Lock PIN');
+                  if (pin != null) store.configureAppLock(enabled: true, pin: pin);
+                } else {
+                  store.configureAppLock(enabled: false);
+                }
+              },
             ),
-            if (store.appLockEnabled)
+            if (store.appLockEnabled) ...[
+              _NavRow(
+                icon: Icons.password_outlined,
+                title: 'Change PIN',
+                subtitle: 'Update your 4-digit App Lock PIN',
+                onTap: () async {
+                  final pin = await _promptPinDialog(context, title: 'Change App Lock PIN');
+                  if (pin != null && context.mounted) {
+                    store.configureAppLock(enabled: true, pin: pin);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('App Lock PIN updated.')),
+                    );
+                  }
+                },
+              ),
               _NavRow(
                 icon: Icons.phonelink_lock_outlined,
                 lime: true,
@@ -157,6 +241,7 @@ class SettingsView extends StatelessWidget {
                 subtitle: 'Opens circular PIN keypad',
                 onTap: store.lockNow,
               ),
+            ],
             _NavRow(
               icon: Icons.upload_file_outlined,
               title: 'Import Data',
@@ -274,6 +359,24 @@ class SettingsView extends StatelessWidget {
               title: 'Report a Bug / Feedback',
               subtitle: 'Sends directly to Elvyntra Pace Ops',
               onTap: () => _openBugDialog(context),
+            ),
+            _NavRow(
+              icon: Icons.description_outlined,
+              title: 'Terms & Conditions',
+              subtitle: 'elvyntra-pace.vercel.app/terms',
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const LegalScreen(isPrivacy: false)),
+              ),
+            ),
+            _NavRow(
+              icon: Icons.privacy_tip_outlined,
+              title: 'Privacy Policy',
+              subtitle: 'elvyntra-pace.vercel.app/privacy',
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const LegalScreen(isPrivacy: true)),
+              ),
             ),
             Padding(
               padding: const EdgeInsets.all(13),

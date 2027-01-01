@@ -32,16 +32,28 @@ class PaceStore extends ChangeNotifier {
   // Notifications & Ring
   NotificationSettings notifications = NotificationSettings();
 
-  // Tracks, UUID-keyed Stage Progress, Systems & To-Dos
-  late List<PaceTrack> tracks = _seedTracks();
-  String activeTrackId = 'trk-exam-prep';
-  late List<PaceSystemRule> systemRules = _seedSystemRules();
-  final Set<String> completedStages = {'top-ecg-1::V'};
-  late List<PaceTodo> todos = _seedTodos();
+  // Tracks, UUID-keyed Stage Progress, Systems & To-Dos (clean empty state for real users)
+  List<PaceTrack> tracks = [];
+  String activeTrackId = '';
+  List<PaceSystemRule> systemRules = [];
+  final Set<String> completedStages = {};
+  List<PaceTodo> todos = [];
   PaceTodo? _lastDeleted;
 
+  PaceTrack? get activeTrackOrNull {
+    if (tracks.isEmpty) return null;
+    return tracks.firstWhere((t) => t.id == activeTrackId, orElse: () => tracks.first);
+  }
+
   PaceTrack get activeTrack =>
-      tracks.firstWhere((t) => t.id == activeTrackId, orElse: () => tracks.first);
+      activeTrackOrNull ??
+      PaceTrack(
+        id: '',
+        title: 'No Track',
+        description: '',
+        stages: const [StageDef(key: 'D', label: 'Done', shortLabel: '✓')],
+        subjects: const [],
+      );
 
   bool get isAdmin {
     final role = currentUser?.role ?? 'USER';
@@ -349,17 +361,6 @@ class PaceStore extends ChangeNotifier {
     unawaited(pullCloudSnapshot());
   }
 
-  void signInDemoLocal() {
-    authMode = AppAuthMode.signedIn;
-    currentUser = PaceUser(
-      email: 'mrityunjay@elvyntra.com',
-      name: 'Mrityunjay',
-      role: 'SUPER_ADMIN',
-    );
-    _persist();
-    notifyListeners();
-  }
-
   void logout() {
     _syncTimer?.cancel();
     authMode = AppAuthMode.unset;
@@ -501,7 +502,6 @@ class PaceStore extends ChangeNotifier {
   }
 
   bool deleteTrack(String trackId) {
-    if (tracks.length <= 1) return false;
     final idx = tracks.indexWhere((t) => t.id == trackId);
     if (idx == -1) return false;
     final removed = tracks.removeAt(idx);
@@ -516,7 +516,7 @@ class PaceStore extends ChangeNotifier {
         t.stageKey = null;
       }
     }
-    if (activeTrackId == trackId) activeTrackId = tracks.first.id;
+    if (activeTrackId == trackId) activeTrackId = tracks.isEmpty ? '' : tracks.first.id;
     _persist();
     notifyListeners();
     return true;
@@ -850,7 +850,10 @@ class PaceStore extends ChangeNotifier {
   }
 
   void toggleWeightMode() {
-    activeTrack.weightByTime = !activeTrack.weightByTime;
+    final tr = activeTrackOrNull;
+    if (tr == null) return;
+    tr.weightByTime = !tr.weightByTime;
+    _persist();
     notifyListeners();
   }
 
@@ -940,117 +943,4 @@ class PaceStore extends ChangeNotifier {
         'completedStages': completedStages.toList(),
         'todos': todos.map((t) => t.toJson()).toList(),
       });
-
-  static List<PaceTrack> _seedTracks() => [
-        PaceTrack(
-          id: 'trk-exam-prep',
-          title: 'Exam Prep',
-          description: 'Core university & competitive syllabus with Video / Revision / Practice.',
-          stages: const [
-            StageDef(key: 'V', label: 'Video', shortLabel: 'V'),
-            StageDef(key: 'R', label: 'Revision', shortLabel: 'R'),
-            StageDef(key: 'Q', label: 'Practice', shortLabel: 'Q'),
-          ],
-          subjects: [
-            PaceSubject(
-              id: 'sub-phys',
-              name: 'Physiology',
-              units: [
-                PaceUnit(
-                  id: 'u-cardio',
-                  name: 'Cardiovascular',
-                  topics: [
-                    PaceTopic(id: 'top-ecg-1', title: 'Introduction', estMinutes: 25, phase: 1, tags: ['cardio', 'core']),
-                    PaceTopic(id: 'top-ecg-2', title: 'ECG Fundamentals', estMinutes: 45, phase: 1, tags: ['cardio', 'high-yield']),
-                  ],
-                ),
-              ],
-            ),
-            PaceSubject(
-              id: 'sub-anat',
-              name: 'Anatomy',
-              units: [
-                PaceUnit(
-                  id: 'u-neuro',
-                  name: 'Neuroanatomy',
-                  topics: [
-                    PaceTopic(id: 'top-neuro-1', title: 'Introduction', estMinutes: 30, phase: 2, tags: ['neuro', 'core']),
-                    PaceTopic(id: 'top-neuro-2', title: 'Cranial Nerves', estMinutes: 50, phase: 2, tags: ['neuro', 'high-yield']),
-                  ],
-                ),
-              ],
-            ),
-          ],
-        ),
-        PaceTrack(
-          id: 'trk-reading',
-          title: 'Reading List',
-          description: 'Non-fiction books & deep notes.',
-          weightByTime: false,
-          stages: const [
-            StageDef(key: 'R', label: 'Read', shortLabel: 'R'),
-            StageDef(key: 'N', label: 'Notes', shortLabel: 'N'),
-            StageDef(key: 'S', label: 'Summary', shortLabel: 'S'),
-          ],
-          subjects: [
-            PaceSubject(
-              id: 'sub-books',
-              name: 'Focus & Craft',
-              units: [
-                PaceUnit(
-                  id: 'u-atomic',
-                  name: 'Atomic Habits',
-                  topics: [
-                    PaceTopic(id: 'top-book-1', title: 'Four Laws of Behavior Change', estMinutes: 40, phase: 1, tags: ['habits']),
-                  ],
-                ),
-              ],
-            ),
-          ],
-        ),
-      ];
-
-  static List<PaceSystemRule> _seedSystemRules() => [
-        const PaceSystemRule(
-          id: 'sys-cardio',
-          trackId: 'trk-exam-prep',
-          name: 'Cardiovascular System',
-          phase: 1,
-          tags: ['cardio'],
-          keywords: ['ecg', 'heart'],
-        ),
-        const PaceSystemRule(
-          id: 'sys-neuro',
-          trackId: 'trk-exam-prep',
-          name: 'Nervous System',
-          phase: 2,
-          tags: ['neuro'],
-          keywords: ['cranial', 'nerve'],
-        ),
-      ];
-
-  static List<PaceTodo> _seedTodos() => [
-        PaceTodo(
-          id: 'todo-seed-1',
-          title: 'Watch ECG Fundamentals lecture',
-          topicId: 'top-ecg-2',
-          stageKey: 'V',
-          dueDate: DateTime.now().toIso8601String().substring(0, 10),
-          dueTime: '18:30',
-          reminderOffsetMins: 15,
-          ringAlarm: true,
-          priority: PacePriority.high,
-        ),
-        PaceTodo(
-          id: 'todo-seed-2',
-          title: 'Read 20 pages of Atomic Habits',
-          topicId: 'top-book-1',
-          stageKey: 'R',
-          dueDate: DateTime.now().toIso8601String().substring(0, 10),
-          dueTime: '21:00',
-          reminderOffsetMins: 5,
-          ringAlarm: false,
-          priority: PacePriority.low,
-        ),
-      ];
 }

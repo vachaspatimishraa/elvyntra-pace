@@ -30,7 +30,47 @@ class SyllabusView extends StatelessWidget {
   Widget build(BuildContext context) {
     final tk = context.tk;
     final isDesktop = MediaQuery.of(context).size.width >= 1024;
-    final track = store.activeTrack;
+    final trackOrNull = store.activeTrackOrNull;
+    if (trackOrNull == null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: tk.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: tk.border),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.menu_book_outlined, size: 40, color: tk.limeText),
+                  const SizedBox(height: 12),
+                  Text('No syllabus tracks yet',
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: tk.text)),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Create your first track manually, or import your syllabus from CSV or JSON — with custom stages.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 13, color: tk.textMuted, height: 1.45),
+                  ),
+                  const SizedBox(height: 16),
+                  ElevatedButton.icon(
+                    onPressed: () => _openNewTrackDialog(context),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('Create First Track'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    final track = trackOrNull;
     final pct = store.trackProgressPercent(track);
     final accent = PaceColors.tabAccent(1, Theme.of(context).brightness);
 

@@ -82,7 +82,47 @@ class _SystemsViewState extends State<SystemsView> {
     final isDesktop = MediaQuery.of(context).size.width >= 1024;
     final accent = PaceColors.tabAccent(2, brightness);
     final soft = PaceColors.tabSoft(2, brightness);
-    final track = widget.store.activeTrack;
+    final trackOrNull = widget.store.activeTrackOrNull;
+    if (trackOrNull == null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: tk.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: tk.border),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.hub_outlined, size: 40, color: accent),
+                  const SizedBox(height: 12),
+                  Text('No systems yet',
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: tk.text)),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Create or import a syllabus track with tags first — Systems will automatically map related topics across subjects.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 13, color: tk.textMuted, height: 1.45),
+                  ),
+                  const SizedBox(height: 16),
+                  ElevatedButton.icon(
+                    onPressed: () => widget.store.setTab(1),
+                    icon: const Icon(Icons.menu_book_outlined, size: 18),
+                    label: const Text('Go to Syllabus'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    final track = trackOrNull;
 
     final allRules = widget.store.systemRules.where((r) => r.trackId == track.id).toList();
     final rules = allRules.where((r) => _phaseFilter == null || r.phase == _phaseFilter).toList();

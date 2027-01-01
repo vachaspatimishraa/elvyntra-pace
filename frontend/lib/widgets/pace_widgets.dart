@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
+import '../models/models.dart';
 import '../state/pace_store.dart';
 import '../theme/pace_theme.dart';
 
@@ -295,15 +296,18 @@ class _GlobalSearchDialogState extends State<_GlobalSearchDialog> {
         .take(5)
         .toList();
 
-    final topicHits = widget.store.activeTrack.subjects
-        .expand((s) => s.units.expand((u) => u.topics.map((t) => (s: s.name, u: u.name, t: t))))
-        .where((e) =>
-            q.isEmpty ||
-            e.t.title.toLowerCase().contains(q) ||
-            e.u.toLowerCase().contains(q) ||
-            e.s.toLowerCase().contains(q))
-        .take(6)
-        .toList();
+    final activeTr = widget.store.activeTrackOrNull;
+    final topicHits = activeTr == null
+        ? const <({String s, String u, PaceTopic t})>[]
+        : activeTr.subjects
+            .expand((s) => s.units.expand((u) => u.topics.map((t) => (s: s.name, u: u.name, t: t))))
+            .where((e) =>
+                q.isEmpty ||
+                e.t.title.toLowerCase().contains(q) ||
+                e.u.toLowerCase().contains(q) ||
+                e.s.toLowerCase().contains(q))
+            .take(6)
+            .toList();
 
     final sysHits = widget.store.systemRules
         .where((r) =>

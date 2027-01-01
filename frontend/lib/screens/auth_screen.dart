@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import '../state/pace_store.dart';
 import '../theme/pace_theme.dart';
 import '../widgets/pace_branding.dart';
+import 'legal_screen.dart';
 
 /// Refined first-launch Auth card matching prototype `.auth-screen` / `.auth-card` 1:1.
 /// Email-only auth (zero Elvyntra ID anywhere) + Continue offline without signing up.
@@ -187,111 +188,23 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 
   Future<void> _openGoogleSignIn() async {
-    // If GOOGLE_WEB_CLIENT_ID is configured, launch the phone's REAL native Google account picker first!
-    if (widget.store.isGoogleNativeConfigured) {
+    if (!widget.store.isGoogleNativeConfigured) {
       setState(() {
-        _busy = true;
-        _error = null;
+        _error = 'Google Sign-In is not enabled in this build yet. Sign in with email or continue offline.';
       });
-      try {
-        await widget.store.signInWithNativeGoogle();
-      } catch (e) {
-        if (mounted) setState(() => _error = e.toString());
-      } finally {
-        if (mounted) setState(() => _busy = false);
-      }
       return;
     }
-
-    final emailCtrl = TextEditingController(
-      text: _emailCtrl.text.trim().isNotEmpty ? _emailCtrl.text.trim() : '',
-    );
-    final nameCtrl = TextEditingController();
-    String? errMsg;
-    bool busy = false;
-
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => AlertDialog(
-          title: Row(
-            children: [
-              const _GoogleGIcon(size: 18),
-              const SizedBox(width: 9),
-              const Flexible(
-                child: Text('Continue with Google', maxLines: 1, overflow: TextOverflow.ellipsis),
-              ),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'To open your phone\'s real Google account picker (like FinTrack), pass --dart-define=GOOGLE_WEB_CLIENT_ID=<id> with your Android SHA-1 added in Google Cloud Console.\n\nFor local dev right now, enter any Google email to test:',
-                  style: TextStyle(fontSize: 12, color: context.tk.textMuted, height: 1.4),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: emailCtrl,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(
-                    labelText: 'Google email',
-                    hintText: 'you@gmail.com',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Display name (optional)',
-                    hintText: 'e.g. Aarav Sharma',
-                  ),
-                ),
-                if (errMsg != null) ...[
-                  const SizedBox(height: 8),
-                  Text(errMsg!, style: TextStyle(color: context.tk.danger, fontSize: 12)),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            ElevatedButton(
-              onPressed: busy
-                  ? null
-                  : () async {
-                      final email = emailCtrl.text.trim();
-                      if (!email.contains('@') || !email.contains('.')) {
-                        setModalState(() => errMsg = 'Enter a valid Google email address.');
-                        return;
-                      }
-                      final name = nameCtrl.text.trim().isNotEmpty
-                          ? nameCtrl.text.trim()
-                          : email.split('@').first;
-                      setModalState(() {
-                        busy = true;
-                        errMsg = null;
-                      });
-                      try {
-                        await widget.store.signInWithGoogle(email: email, name: name);
-                        if (ctx.mounted) Navigator.pop(ctx);
-                      } catch (e) {
-                        setModalState(() {
-                          busy = false;
-                          errMsg = e.toString();
-                        });
-                      }
-                    },
-              child: Text(busy ? 'Signing in...' : 'Continue', maxLines: 1, softWrap: false),
-            ),
-          ],
-        ),
-      ),
-    );
-    emailCtrl.dispose();
-    nameCtrl.dispose();
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.store.signInWithNativeGoogle();
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -499,27 +412,7 @@ class _AuthScreenState extends State<AuthScreen> {
                         ),
                       ),
                     ),
-                    if (!_isSignup) ...[
-                      const SizedBox(height: 12),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(8),
-                        onTap: () {
-                          _emailCtrl.text = 'mrityunjay@elvyntra.com';
-                          _passwordCtrl.text = 'Pace@123';
-                          setState(() => _error = null);
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                          decoration: BoxDecoration(color: tk.limeTint, borderRadius: BorderRadius.circular(8)),
-                          child: Text(
-                            'Demo: mrityunjay@elvyntra.com / Pace@123 (tap to fill)',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: tk.limeText),
-                          ),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
                     Center(
                       child: InkWell(
                         onTap: () => setState(() {
@@ -539,6 +432,35 @@ class _AuthScreenState extends State<AuthScreen> {
                           ),
                         ),
                       ),
+                    ),
+                    const SizedBox(height: 14),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        InkWell(
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => const LegalScreen(isPrivacy: false)),
+                          ),
+                          child: Text(
+                            'Terms & Conditions',
+                            style: TextStyle(fontSize: 11.5, color: tk.textMuted, decoration: TextDecoration.underline),
+                          ),
+                        ),
+                        Text('·', style: TextStyle(fontSize: 11.5, color: tk.textMuted)),
+                        InkWell(
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => const LegalScreen(isPrivacy: true)),
+                          ),
+                          child: Text(
+                            'Privacy Policy',
+                            style: TextStyle(fontSize: 11.5, color: tk.textMuted, decoration: TextDecoration.underline),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
