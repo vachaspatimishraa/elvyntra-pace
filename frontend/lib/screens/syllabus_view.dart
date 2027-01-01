@@ -3,108 +3,13 @@ import '../models/models.dart';
 import '../state/pace_store.dart';
 import '../theme/pace_theme.dart';
 import '../widgets/pace_widgets.dart';
+import 'track_editor_sheet.dart';
 
 class SyllabusView extends StatelessWidget {
   const SyllabusView({super.key, required this.store});
   final PaceStore store;
 
-  Future<void> _openNewTrackDialog(BuildContext context) async {
-    final titleCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
-    String preset = 'VRQ';
-
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => AlertDialog(
-          title: const Text('New Syllabus Track'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Track name (e.g. GATE CS, Reading)')),
-              const SizedBox(height: 10),
-              TextField(controller: descCtrl, decoration: const InputDecoration(labelText: 'Short description')),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: preset,
-                decoration: const InputDecoration(labelText: 'Stage preset'),
-                items: const [
-                  DropdownMenuItem(value: 'VRQ', child: Text('V / R / Q (Video · Revision · Practice)')),
-                  DropdownMenuItem(value: 'RNS', child: Text('R / N / S (Read · Notes · Summary)')),
-                  DropdownMenuItem(value: 'LPB', child: Text('L / P / B (Learn · Practice · Build)')),
-                  DropdownMenuItem(value: 'DONE', child: Text('Single checkbox (Done)')),
-                ],
-                onChanged: (v) => setModalState(() => preset = v ?? 'VRQ'),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            ElevatedButton(
-              onPressed: () {
-                final title = titleCtrl.text.trim();
-                if (title.isEmpty) return;
-                final stages = switch (preset) {
-                  'RNS' => const [
-                      StageDef(key: 'R', label: 'Read', shortLabel: 'R'),
-                      StageDef(key: 'N', label: 'Notes', shortLabel: 'N'),
-                      StageDef(key: 'S', label: 'Summary', shortLabel: 'S'),
-                    ],
-                  'LPB' => const [
-                      StageDef(key: 'L', label: 'Learn', shortLabel: 'L'),
-                      StageDef(key: 'P', label: 'Practice', shortLabel: 'P'),
-                      StageDef(key: 'B', label: 'Build', shortLabel: 'B'),
-                    ],
-                  'DONE' => const [StageDef(key: 'D', label: 'Done', shortLabel: '✓')],
-                  _ => const [
-                      StageDef(key: 'V', label: 'Video', shortLabel: 'V'),
-                      StageDef(key: 'R', label: 'Revision', shortLabel: 'R'),
-                      StageDef(key: 'Q', label: 'Practice', shortLabel: 'Q'),
-                    ],
-                };
-                final nowId = DateTime.now().microsecondsSinceEpoch.toString();
-                store.addTrack(
-                  PaceTrack(
-                    id: 'trk-$nowId',
-                    title: title,
-                    description: descCtrl.text.trim().isEmpty
-                        ? 'Custom UUID-keyed learning track.'
-                        : descCtrl.text.trim(),
-                    stages: stages,
-                    subjects: [
-                      PaceSubject(
-                        id: 'sub-$nowId',
-                        name: 'Module 1',
-                        units: [
-                          PaceUnit(
-                            id: 'unit-$nowId',
-                            name: 'Getting Started',
-                            topics: [
-                              PaceTopic(
-                                id: 'top-$nowId-1',
-                                title: 'Core Fundamentals',
-                                estMinutes: 30,
-                                phase: 1,
-                                tags: const ['core'],
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                );
-                Navigator.pop(ctx);
-              },
-              child: const Text('Create Track', maxLines: 1, softWrap: false),
-            ),
-          ],
-        ),
-      ),
-    );
-    titleCtrl.dispose();
-    descCtrl.dispose();
-  }
+  Future<void> _openNewTrackDialog(BuildContext context) => showNewTrackSheet(context, store);
 
   double _stagePct(PaceTrack track, String stageKey) {
     num done = 0;
@@ -187,6 +92,29 @@ class SyllabusView extends StatelessWidget {
                 border: Border.all(color: tk.borderStrong),
               ),
               child: Text('+ New track', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: tk.textMuted)),
+            ),
+          ),
+          const SizedBox(width: 6),
+          InkWell(
+            borderRadius: BorderRadius.circular(7),
+            onTap: () => showEditTrackSheet(context, store, track),
+            child: Container(
+              height: 28,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: tk.surface2,
+                borderRadius: BorderRadius.circular(7),
+                border: Border.all(color: tk.border),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.edit_outlined, size: 13, color: tk.textSoft),
+                  const SizedBox(width: 4),
+                  Text('Edit track', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: tk.textSoft)),
+                ],
+              ),
             ),
           ),
         ],
@@ -284,16 +212,18 @@ class SyllabusView extends StatelessWidget {
           final subTotal = subTopics.length * track.stages.length;
           final subPct = subTotal == 0 ? 0.0 : (subDone / subTotal) * 100;
 
-          return Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            decoration: BoxDecoration(
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Material(
               color: tk.surface,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: tk.border),
-            ),
-            child: Theme(
-              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-              child: ExpansionTile(
+              clipBehavior: Clip.antiAlias,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(color: tk.border),
+              ),
+              child: Theme(
+                data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
                 initiallyExpanded: true,
                 tilePadding: const EdgeInsets.symmetric(horizontal: 13, vertical: 2),
                 title: Row(
@@ -311,13 +241,36 @@ class SyllabusView extends StatelessWidget {
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
+                    const SizedBox(width: 4),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: () => showSubjectDialog(context, store, track.id, existing: sub),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Icon(Icons.edit_outlined, size: 15, color: tk.textMuted),
+                      ),
+                    ),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: () => showUnitDialog(context, store, track.id, sub.id),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Icon(Icons.playlist_add, size: 16, color: tk.limeText),
+                      ),
+                    ),
                   ],
                 ),
                 subtitle: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('${subTopics.length} topics · $subDone/$subTotal stages',
-                        style: TextStyle(fontSize: 11.5, color: tk.textMuted)),
+                    Text(
+                      [
+                        '${subTopics.length} topics',
+                        '$subDone/$subTotal stages',
+                        if (sub.examDate != null && sub.examDate!.isNotEmpty) 'Exam ${sub.examDate}',
+                      ].join(' · '),
+                      style: TextStyle(fontSize: 11.5, color: tk.textMuted),
+                    ),
                     const SizedBox(height: 6),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(99),
@@ -352,8 +305,32 @@ class SyllabusView extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(unit.name,
-                                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tk.textSoft)),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(unit.name,
+                                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tk.textSoft)),
+                                  ),
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(5),
+                                    onTap: () => showUnitDialog(context, store, track.id, sub.id, existing: unit),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(3),
+                                      child: Icon(Icons.edit_outlined, size: 14, color: tk.textMuted),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 2),
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(5),
+                                    onTap: () => showTopicDialog(context, store, track.id, sub.id, unit.id),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                      child: Text('+ Topic',
+                                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: tk.limeText)),
+                                    ),
+                                  ),
+                                ],
+                              ),
                               const SizedBox(height: 4),
                               ...unit.topics.map((topic) => Container(
                                     padding: const EdgeInsets.symmetric(vertical: 7),
@@ -363,14 +340,21 @@ class SyllabusView extends StatelessWidget {
                                     child: Row(
                                       children: [
                                         Expanded(
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              Text(topic.title,
-                                                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: tk.text)),
-                                              Text('${topic.estMinutes} min · Phase ${topic.phase}',
-                                                  style: TextStyle(fontSize: 11, color: tk.textMuted)),
-                                            ],
+                                          child: InkWell(
+                                            borderRadius: BorderRadius.circular(6),
+                                            onTap: () => showTopicDialog(context, store, track.id, sub.id, unit.id, existing: topic),
+                                            child: Padding(
+                                              padding: const EdgeInsets.symmetric(vertical: 2),
+                                              child: Column(
+                                                crossAxisAlignment: CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(topic.title,
+                                                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: tk.text)),
+                                                  Text('${topic.estMinutes} min · Phase ${topic.phase}',
+                                                      style: TextStyle(fontSize: 11, color: tk.textMuted)),
+                                                ],
+                                              ),
+                                            ),
                                           ),
                                         ),
                                         const SizedBox(width: 8),
@@ -436,9 +420,30 @@ class SyllabusView extends StatelessWidget {
                   ),
                 ],
               ),
+              ),
             ),
           );
         }),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => showSubjectDialog(context, store, track.id),
+                icon: const Icon(Icons.add, size: 17),
+                label: const Text('Add Subject', maxLines: 1, softWrap: false),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => showEditTrackSheet(context, store, track),
+                icon: const Icon(Icons.upload_file_outlined, size: 17),
+                label: const Text('Edit / Import', maxLines: 1, softWrap: false),
+              ),
+            ),
+          ],
+        ),
       ],
     );
 

@@ -235,21 +235,83 @@ class _SystemsViewState extends State<SystemsView> {
                             ),
                           ),
                           const SizedBox(height: 9),
-                          Wrap(
-                            spacing: 5,
-                            runSpacing: 5,
-                            children: matched
-                                .map((m) => Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                                      decoration: BoxDecoration(
-                                        color: tk.surface2,
-                                        borderRadius: BorderRadius.circular(6),
+                          ...matched.take(_gridView ? 4 : 25).map((m) => Container(
+                                padding: const EdgeInsets.symmetric(vertical: 6),
+                                decoration: BoxDecoration(
+                                  border: Border(top: BorderSide(color: tk.border)),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        m.topic.title,
+                                        maxLines: _gridView ? 1 : 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: tk.text),
                                       ),
-                                      child: Text(m.topic.title,
-                                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: tk.textSoft)),
-                                    ))
-                                .toList(),
-                          ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Wrap(
+                                      spacing: 3,
+                                      crossAxisAlignment: WrapCrossAlignment.center,
+                                      children: [
+                                        ...track.stages.map((st) {
+                                          final isDone = widget.store.isStageDone(m.topic.id, st.key);
+                                          return InkWell(
+                                            borderRadius: BorderRadius.circular(5),
+                                            onTap: () => widget.store.toggleStage(m.topic.id, st.key),
+                                            child: Container(
+                                              width: 24,
+                                              height: 24,
+                                              alignment: Alignment.center,
+                                              decoration: BoxDecoration(
+                                                color: isDone ? tk.doneBg : tk.surface2,
+                                                borderRadius: BorderRadius.circular(5),
+                                                border: Border.all(color: isDone ? tk.doneBorder : tk.border),
+                                              ),
+                                              child: Text(
+                                                st.shortLabel,
+                                                style: TextStyle(
+                                                  fontSize: 10.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: isDone ? tk.doneText : tk.textMuted,
+                                                ),
+                                              ),
+                                            ),
+                                          );
+                                        }),
+                                        if (!_gridView)
+                                          InkWell(
+                                            borderRadius: BorderRadius.circular(5),
+                                            onTap: () {
+                                              final added = widget.store.queueNextStage(m.topic);
+                                              ScaffoldMessenger.of(context).showSnackBar(
+                                                SnackBar(content: Text('Queued to To-Do: ${added.title}')),
+                                              );
+                                            },
+                                            child: Container(
+                                              width: 24,
+                                              height: 24,
+                                              alignment: Alignment.center,
+                                              decoration: BoxDecoration(
+                                                color: tk.surface2,
+                                                borderRadius: BorderRadius.circular(5),
+                                                border: Border.all(color: tk.border),
+                                              ),
+                                              child: Icon(Icons.add, size: 13, color: tk.textSoft),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              )),
+                          if (_gridView && matched.length > 4)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text('+${matched.length - 4} more topics (switch to List view)',
+                                  style: TextStyle(fontSize: 11, color: tk.textMuted)),
+                            ),
                         ],
                       ),
                     ),

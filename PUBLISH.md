@@ -1,18 +1,19 @@
 # Publish Elvyntra Pace (Neon + Render + Vercel + GitHub Releases + Brevo)
 
-Everything is now wired for **real Neon PostgreSQL persistence** (`PrismaPaceStore`), **fail-fast production safety**, **DB-backed idempotency**, **security headers (HSTS, nosniff, DENY, Referrer-Policy, Permissions-Policy)**, **graceful shutdown**, **Brevo email OTP**, and **Google ID-token verification**.
+Everything is wired for **real Neon PostgreSQL persistence** (`PrismaPaceStore`), **cross-device cloud snapshot sync** (`GET/PUT /v1/sync/snapshot` with collision-free per-user ID scoping), **fail-fast production safety**, **DB-backed idempotency**, **security headers (HSTS, nosniff, DENY, Referrer-Policy, Permissions-Policy)**, **graceful shutdown**, **Brevo email OTP**, and **Google ID-token verification**.
 
 ---
 
-## Step 1 — Push Repo to GitHub
+## Step 1 — Repo on GitHub
+Repository: `https://github.com/vachaspatimishraa/elvyntra-pace` (`main` branch).
 ```powershell
 cd "c:\Users\Vachaspati Mishra\Projects\elvyntra_pace"
+git status
 git add .
-git commit -m "feat: Neon Prisma store, prod safety guards, Render/Vercel/APK deploy pack"
-git remote add origin https://github.com/<your-username>/elvyntra-pace.git
-git push -u origin main
+git commit -m "feat: cloud snapshot sync, custom stages, CSV/JSON track CRUD"
+git push origin main
 ```
-*(Verified: `.gitignore` hides `.env`, keystores, and all agent `.md` docs.)*
+*(Verified: `.gitignore` excludes `.env`, keystores, `build/`, and all internal `.md` docs.)*
 
 ---
 
@@ -54,27 +55,48 @@ git push -u origin main
 ---
 
 ## Step 5 — Vercel (Flutter Web / PWA)
+Build Flutter Web pointing at your live **Render** URL, then deploy `build/web`:
 ```powershell
-cd frontend
-flutter build web --release \
-  --dart-define=PACE_API_URL=https://<your-api>.onrender.com \
+cd "c:\Users\Vachaspati Mishra\Projects\elvyntra_pace\frontend"
+flutter build web --release `
+  --dart-define=PACE_API_URL=https://<your-api>.onrender.com `
   --dart-define=GOOGLE_WEB_CLIENT_ID=<your-public-web-client-id>
 npx vercel --prod
 ```
-[`frontend/vercel.json`](./frontend/vercel.json) handles SPA rewrites, security headers, and immutable asset caching. Copy your Vercel URL back into Render's **`APP_ORIGIN`** env var.
+*(If you don't use Google Sign-In yet, omit the `GOOGLE_WEB_CLIENT_ID` line.)*
+[`frontend/vercel.json`](./frontend/vercel.json) handles SPA rewrites, security headers, and immutable asset caching. Copy your live Vercel URL (e.g. `https://elvyntra-pace.vercel.app`) back into Render's **`APP_ORIGIN`** env var and click **Save & Deploy** on Render.
 
 ---
 
-## Step 6 — GitHub Releases (Android APK)
+## Step 6 — Google Sign-In Setup (Optional but Recommended)
+1. Go to [Google Cloud Console](https://console.cloud.google.com) → **APIs & Services → Credentials**.
+2. Create an **OAuth 2.0 Web Client ID**:
+   - **Authorized JavaScript origins:** `https://<your-app>.vercel.app` (and `http://localhost:8090` for local testing)
+3. Copy the Web Client ID into:
+   - Render env var `GOOGLE_WEB_CLIENT_ID`
+   - Flutter build flag `--dart-define=GOOGLE_WEB_CLIENT_ID=...`
+   - GitHub Actions variable `GOOGLE_WEB_CLIENT_ID` (for APK releases)
+4. For Android APK native picker, also create an **Android OAuth Client ID** for package `com.elvyntra.elvyntra_pace` with your keystore's SHA-1 fingerprint.
+
+---
+
+## Step 7 — GitHub Releases (Android APK)
 1. Add repo variables (**Settings → Secrets and variables → Actions → Variables**):
    - `PACE_API_URL` = `https://<your-api>.onrender.com`
-   - `GOOGLE_WEB_CLIENT_ID` = `<your-public-web-client-id>`
+   - `GOOGLE_WEB_CLIENT_ID` = `<your-public-web-client-id>` *(optional)*
 2. Push a tag:
    ```powershell
    git tag v1.0.0
    git push origin v1.0.0
    ```
-3. Download link: `https://github.com/<your-username>/elvyntra-pace/releases/latest/download/elvyntra-pace-latest.apk`
+3. Download link: `https://github.com/vachaspatimishraa/elvyntra-pace/releases/latest/download/elvyntra-pace-latest.apk`
+
+---
+
+## Step 8 — Smoke Test After Going Live
+1. `https://<your-api>.onrender.com/healthz` → `{"status":"ok","storage":"postgres"}`
+2. `https://<your-api>.onrender.com/readyz` → `{"status":"ready","storage":"postgres",...}`
+3. Open your Vercel URL → sign up with email (or Google) → create a track with **Custom stages** or **CSV/JSON** → open in an incognito tab or second device → sign in with the same account and verify your tracks, stages, and tasks **auto-sync** from Neon Postgres!
 
 ---
 

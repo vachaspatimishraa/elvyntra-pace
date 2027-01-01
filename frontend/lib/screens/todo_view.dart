@@ -509,7 +509,11 @@ class _TodoCard extends StatelessWidget {
                     runSpacing: 4,
                     children: [
                       if (todo.topicId != null)
-                        _TagChip(text: 'Syllabus', bg: tabSoft, fg: tabAccent),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(5),
+                          onTap: () => store.jumpToTopic(todo.topicId!),
+                          child: _TagChip(text: 'Syllabus ↗', bg: tabSoft, fg: tabAccent),
+                        ),
                       if (todo.dueDate != null || todo.dueTime != null)
                         _TagChip(
                           text: [if (todo.dueDate != null) todo.dueDate!, if (todo.dueTime != null) todo.dueTime!].join(' · '),

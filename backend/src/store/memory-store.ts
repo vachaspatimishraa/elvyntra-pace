@@ -171,6 +171,67 @@ export class MemoryPaceStore implements IPaceStore {
     });
   }
 
+  async replaceUserSnapshot(
+    userId: string,
+    snapshot: {
+      tracks: StoredTrack[];
+      systemRules: StoredSystemRule[];
+      completedStages: Array<{ topicId: string; stageKey: string }>;
+      todos: StoredTodo[];
+    },
+  ): Promise<void> {
+    const oldTrackIds = new Set<string>();
+    for (const [id, tr] of this.raw.tracks.entries()) {
+      if (tr.userId === userId) {
+        oldTrackIds.add(id);
+        this.raw.tracks.delete(id);
+      }
+    }
+    for (const [id, r] of this.raw.systemRules.entries()) {
+      if (oldTrackIds.has(r.trackId)) this.raw.systemRules.delete(id);
+    }
+    for (const [k, p] of this.raw.stageProgress.entries()) {
+      if (p.userId === userId) this.raw.stageProgress.delete(k);
+    }
+    for (const [id, t] of this.raw.todos.entries()) {
+      if (t.userId === userId) this.raw.todos.delete(id);
+    }
+
+    const validTopicIds = new Set<string>();
+    const validTrackIds = new Set<string>();
+    for (const tr of snapshot.tracks) {
+      validTrackIds.add(tr.id);
+      this.raw.tracks.set(tr.id, { ...tr, userId });
+      for (const s of tr.subjects) {
+        for (const u of s.units) {
+          for (const tp of u.topics) validTopicIds.add(tp.id);
+        }
+      }
+    }
+    for (const r of snapshot.systemRules) {
+      if (validTrackIds.has(r.trackId)) this.raw.systemRules.set(r.id, r);
+    }
+    const now = new Date().toISOString();
+    for (const st of snapshot.completedStages) {
+      if (validTopicIds.has(st.topicId)) {
+        this.raw.stageProgress.set(`${st.topicId}::${st.stageKey}`, {
+          userId,
+          topicId: st.topicId,
+          stageKey: st.stageKey,
+          completedAt: now,
+          updatedAt: now,
+        });
+      }
+    }
+    for (const td of snapshot.todos) {
+      this.raw.todos.set(td.id, {
+        ...td,
+        userId,
+        topicId: td.topicId && validTopicIds.has(td.topicId) ? td.topicId : null,
+      });
+    }
+  }
+
   async listPublishedTemplates(limit: number, offset: number): Promise<{ items: StoredTemplatePack[]; total: number }> {
     const items = [...this.raw.templates.values()].filter((t) => t.status === 'PUBLISHED');
     return { items: items.slice(offset, offset + limit), total: items.length };

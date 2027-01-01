@@ -72,8 +72,8 @@ class SettingsView extends StatelessWidget {
               children: [
                 Text('Does it work offline?', style: TextStyle(fontWeight: FontWeight.w700)),
                 Text('Yes. Tap "Continue offline without signing up" on launch — all tasks, tracks & progress stay saved locally.\n'),
-                Text('What files can I import/export?', style: TextStyle(fontWeight: FontWeight.w700)),
-                Text('Export: JSON & PDF report summary. Import: JSON & CSV only (no PDF import).\n'),
+                Text('What files can I import?', style: TextStyle(fontWeight: FontWeight.w700)),
+                Text('JSON & CSV only (no PDF import).\n'),
                 Text('Is there an Elvyntra ID?', style: TextStyle(fontWeight: FontWeight.w700)),
                 Text('No. Elvyntra Pace uses email-only sign-in and optional Google sign-in.'),
               ],
@@ -158,9 +158,9 @@ class SettingsView extends StatelessWidget {
                 onTap: store.lockNow,
               ),
             _NavRow(
-              icon: Icons.import_export_outlined,
-              title: 'Import & Export Data',
-              subtitle: 'Export JSON / PDF · Import JSON / CSV only',
+              icon: Icons.upload_file_outlined,
+              title: 'Import Data',
+              subtitle: 'Import JSON or CSV syllabus & tasks',
               onTap: () => showImportExportSheet(context, store),
             ),
           ],

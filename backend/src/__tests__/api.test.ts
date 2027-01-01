@@ -318,4 +318,91 @@ describe('Elvyntra Pace API (M1–M5 Core)', () => {
       }),
     ).toThrow(/Unsafe production configuration/);
   });
+
+  it('syncs per-user cloud snapshots safely without cross-user ID collisions', async () => {
+    const sharedPayload = {
+      tracks: [
+        {
+          id: 'trk-shared-seed',
+          title: 'GATE CS',
+          description: 'My track',
+          weightByTime: true,
+          stages: [
+            { key: 'V', label: 'Video', shortLabel: 'V' },
+            { key: 'M', label: 'Mock', shortLabel: 'M' },
+          ],
+          subjects: [
+            {
+              id: 'sub-1',
+              name: 'Algorithms',
+              units: [
+                {
+                  id: 'u-1',
+                  name: 'Unit 1',
+                  topics: [{ id: 'top-1', title: 'Dynamic Programming', estMinutes: 45, phase: 1, tags: ['dp'] }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      systemRules: [{ id: 'sys-1', trackId: 'trk-shared-seed', name: 'DP', phase: 1, tags: ['dp'], keywords: [] }],
+      completedStages: ['top-1::V'],
+      todos: [
+        {
+          id: 'todo-1',
+          title: 'Revise DP',
+          topicId: 'top-1',
+          stageKey: 'M',
+          dueDate: '2027-01-20',
+          dueTime: '09:00',
+          reminderOffsetMins: 15,
+          ringAlarm: true,
+          priority: 'high',
+          completed: false,
+        },
+      ],
+    };
+
+    const putUser = await server.app.inject({
+      method: 'PUT',
+      url: '/v1/sync/snapshot',
+      headers: { authorization: `Bearer ${userToken}` },
+      payload: sharedPayload,
+    });
+    expect(putUser.statusCode).toBe(200);
+    expect(putUser.json().synced).toBe(true);
+
+    const putAdmin = await server.app.inject({
+      method: 'PUT',
+      url: '/v1/sync/snapshot',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        ...sharedPayload,
+        tracks: [{ ...sharedPayload.tracks[0], title: 'Admin Track' }],
+        completedStages: [],
+      },
+    });
+    expect(putAdmin.statusCode).toBe(200);
+
+    const getUser = await server.app.inject({
+      method: 'GET',
+      url: '/v1/sync/snapshot',
+      headers: { authorization: `Bearer ${userToken}` },
+    });
+    expect(getUser.statusCode).toBe(200);
+    expect(getUser.json().tracks[0].id).toBe('trk-shared-seed');
+    expect(getUser.json().tracks[0].title).toBe('GATE CS');
+    expect(getUser.json().completedStages).toEqual(['top-1::V']);
+    expect(getUser.json().todos[0].title).toBe('Revise DP');
+
+    const getAdmin = await server.app.inject({
+      method: 'GET',
+      url: '/v1/sync/snapshot',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    expect(getAdmin.statusCode).toBe(200);
+    expect(getAdmin.json().tracks[0].title).toBe('Admin Track');
+    expect(getAdmin.json().completedStages).toEqual([]);
+  });
 });

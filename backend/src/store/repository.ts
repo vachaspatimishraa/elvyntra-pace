@@ -83,6 +83,15 @@ export interface IPaceStore {
   saveIdempotency(key: string, userId: string, endpoint: string, statusCode: number, response: unknown): Promise<void>;
   hasSyncOp(clientOpId: string): Promise<boolean>;
   recordSyncOp(op: { userId: string; clientOpId: string; entityType: string; entityId: string; op: string; payload: unknown }): Promise<void>;
+  replaceUserSnapshot(
+    userId: string,
+    snapshot: {
+      tracks: StoredTrack[];
+      systemRules: StoredSystemRule[];
+      completedStages: Array<{ topicId: string; stageKey: string }>;
+      todos: StoredTodo[];
+    },
+  ): Promise<void>;
 
   // Templates, Bugs, Announcements, Releases, Audit Logs
   listPublishedTemplates(limit: number, offset: number): Promise<{ items: StoredTemplatePack[]; total: number }>;

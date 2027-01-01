@@ -511,6 +511,120 @@ export class PrismaPaceStore implements IPaceStore {
     });
   }
 
+  async replaceUserSnapshot(
+    userId: string,
+    snapshot: {
+      tracks: StoredTrack[];
+      systemRules: StoredSystemRule[];
+      completedStages: Array<{ topicId: string; stageKey: string }>;
+      todos: StoredTodo[];
+    },
+  ): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      // Clear existing user data cleanly in FK-safe order
+      await tx.stageProgress.deleteMany({ where: { userId } });
+      await tx.todo.deleteMany({ where: { userId } });
+      await tx.track.deleteMany({ where: { userId } });
+
+      const validTrackIds = new Set<string>();
+      const validTopicIds = new Set<string>();
+
+      for (let tIdx = 0; tIdx < snapshot.tracks.length; tIdx++) {
+        const tr = snapshot.tracks[tIdx];
+        validTrackIds.add(tr.id);
+        await tx.track.create({
+          data: {
+            id: tr.id,
+            userId,
+            title: tr.title,
+            description: tr.description,
+            targetDate: tr.targetDate ? new Date(tr.targetDate) : null,
+            weightMode: tr.weightMode,
+            stagePreset: tr.stagePreset as unknown as Prisma.InputJsonValue,
+            sortOrder: tIdx,
+          },
+        });
+        for (let sIdx = 0; sIdx < tr.subjects.length; sIdx++) {
+          const s = tr.subjects[sIdx];
+          await tx.subject.create({
+            data: { id: s.id, trackId: tr.id, name: s.name, sortOrder: sIdx },
+          });
+          for (let uIdx = 0; uIdx < s.units.length; uIdx++) {
+            const u = s.units[uIdx];
+            await tx.unit.create({
+              data: { id: u.id, subjectId: s.id, name: u.name, sortOrder: uIdx },
+            });
+            if (u.topics.length > 0) {
+              await tx.topic.createMany({
+                data: u.topics.map((tp, tpIdx) => {
+                  validTopicIds.add(tp.id);
+                  return {
+                    id: tp.id,
+                    unitId: u.id,
+                    title: tp.title,
+                    estMinutes: tp.estMinutes,
+                    phase: tp.phase,
+                    tags: tp.tags,
+                    sortOrder: tpIdx,
+                  };
+                }),
+              });
+            }
+          }
+        }
+      }
+
+      const rules = snapshot.systemRules.filter((r) => validTrackIds.has(r.trackId));
+      if (rules.length > 0) {
+        await tx.systemRule.createMany({
+          data: rules.map((r) => ({
+            id: r.id,
+            trackId: r.trackId,
+            name: r.name,
+            phase: r.phase,
+            colorHex: r.colorHex || '#D97706',
+            matchTags: r.matchTags,
+            matchKeywords: r.matchKeywords,
+          })),
+          skipDuplicates: true,
+        });
+      }
+
+      const now = new Date();
+      const stageRows = snapshot.completedStages.filter((st) => validTopicIds.has(st.topicId));
+      if (stageRows.length > 0) {
+        await tx.stageProgress.createMany({
+          data: stageRows.map((st) => ({
+            userId,
+            topicId: st.topicId,
+            stageKey: st.stageKey,
+            completedAt: now,
+          })),
+          skipDuplicates: true,
+        });
+      }
+
+      if (snapshot.todos.length > 0) {
+        await tx.todo.createMany({
+          data: snapshot.todos.map((td) => ({
+            id: td.id,
+            userId,
+            topicId: td.topicId && validTopicIds.has(td.topicId) ? td.topicId : null,
+            stageKey: td.stageKey,
+            title: td.title,
+            dueDate: td.dueDate,
+            dueTime: td.dueTime,
+            reminderOffsetMins: td.reminderOffsetMins,
+            ringAlarm: td.ringAlarm,
+            priority: td.priority,
+            completedAt: td.completedAt ? new Date(td.completedAt) : null,
+          })),
+          skipDuplicates: true,
+        });
+      }
+    });
+  }
+
   async listPublishedTemplates(limit: number, offset: number): Promise<{ items: StoredTemplatePack[]; total: number }> {
     const where: Prisma.TemplatePackWhereInput = { status: 'PUBLISHED' };
     const [rows, total] = await this.prisma.$transaction([

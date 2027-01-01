@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +12,9 @@ class PaceStore extends ChangeNotifier {
 
   final PaceApiClient api;
   SharedPreferences? _prefs;
+  Timer? _syncTimer;
+  bool _suppressSync = false;
+  DateTime? lastSyncedAt;
 
   AppAuthMode authMode = AppAuthMode.unset;
   ThemeMode themeMode = ThemeMode.system;
@@ -87,6 +91,24 @@ class PaceStore extends ChangeNotifier {
         ..addAll(stagesRaw);
     }
 
+    final tracksRaw = _prefs!.getString('pace_tracks');
+    if (tracksRaw != null) {
+      final list = jsonDecode(tracksRaw) as List<dynamic>;
+      final loaded = list.map((e) => PaceTrack.fromJson(e as Map<String, dynamic>)).toList();
+      if (loaded.isNotEmpty) tracks = loaded;
+    }
+
+    final savedActiveTrack = _prefs!.getString('pace_active_track');
+    if (savedActiveTrack != null && tracks.any((t) => t.id == savedActiveTrack)) {
+      activeTrackId = savedActiveTrack;
+    }
+
+    final rulesRaw = _prefs!.getString('pace_system_rules');
+    if (rulesRaw != null) {
+      final list = jsonDecode(rulesRaw) as List<dynamic>;
+      systemRules = list.map((e) => PaceSystemRule.fromJson(e as Map<String, dynamic>)).toList();
+    }
+
     final notifRaw = _prefs!.getString('pace_notifications');
     if (notifRaw != null) {
       notifications = NotificationSettings.fromJsonString(notifRaw);
@@ -98,29 +120,113 @@ class PaceStore extends ChangeNotifier {
     if (appLockEnabled && lockPin != null) isLocked = true;
 
     notifyListeners();
+    if (authMode == AppAuthMode.signedIn && accessToken != null && accessToken!.isNotEmpty) {
+      unawaited(pullCloudSnapshot());
+    }
   }
 
-  Future<void> _persist() async {
+  Future<void> pullCloudSnapshot() async {
+    if (authMode != AppAuthMode.signedIn || accessToken == null || accessToken!.isEmpty) return;
+    try {
+      final res = await api.get('/v1/sync/snapshot');
+      final rawTracks = res['tracks'] as List<dynamic>? ?? const [];
+      if (rawTracks.isEmpty) {
+        await pushCloudSnapshot();
+        return;
+      }
+      final loadedTracks = rawTracks
+          .whereType<Map<String, dynamic>>()
+          .map(PaceTrack.fromJson)
+          .toList();
+      if (loadedTracks.isEmpty) {
+        await pushCloudSnapshot();
+        return;
+      }
+      final loadedRules = (res['systemRules'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(PaceSystemRule.fromJson)
+          .toList();
+      final loadedStages = (res['completedStages'] as List<dynamic>? ?? const [])
+          .whereType<String>()
+          .toSet();
+      final loadedTodos = (res['todos'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(PaceTodo.fromJson)
+          .toList();
+
+      tracks = loadedTracks;
+      if (!tracks.any((t) => t.id == activeTrackId)) activeTrackId = tracks.first.id;
+      systemRules = loadedRules;
+      completedStages
+        ..clear()
+        ..addAll(loadedStages);
+      todos = loadedTodos;
+      lastSyncedAt = DateTime.now();
+
+      _suppressSync = true;
+      await _persist();
+      _suppressSync = false;
+      notifyListeners();
+    } catch (_) {
+      // Keep local offline cache silently if cloud is unreachable or sleeping.
+    }
+  }
+
+  Future<void> pushCloudSnapshot() async {
+    if (authMode != AppAuthMode.signedIn || accessToken == null || accessToken!.isEmpty) return;
+    try {
+      await api.put('/v1/sync/snapshot', {
+        'tracks': tracks.map((t) => t.toJson()).toList(),
+        'systemRules': systemRules.map((r) => r.toJson()).toList(),
+        'completedStages': completedStages.toList(),
+        'todos': todos.map((t) => t.toJson()).toList(),
+      });
+      lastSyncedAt = DateTime.now();
+    } catch (_) {
+      // Keep local state saved; next edit or reload retries automatically.
+    }
+  }
+
+  void _scheduleCloudSync() {
+    if (_suppressSync || authMode != AppAuthMode.signedIn || accessToken == null || accessToken!.isEmpty) return;
+    _syncTimer?.cancel();
+    _syncTimer = Timer(const Duration(milliseconds: 900), () {
+      unawaited(pushCloudSnapshot());
+    });
+  }
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _persist({bool syncCloud = true}) async {
     final p = _prefs;
-    if (p == null) return;
-    await p.setString('pace_theme', themeMode.name);
-    await p.setString('pace_auth_mode', authMode.name);
-    if (currentUser != null) {
-      await p.setString('pace_user', jsonEncode(currentUser!.toJson()));
-    } else {
-      await p.remove('pace_user');
+    if (p != null) {
+      await p.setString('pace_theme', themeMode.name);
+      await p.setString('pace_auth_mode', authMode.name);
+      if (currentUser != null) {
+        await p.setString('pace_user', jsonEncode(currentUser!.toJson()));
+      } else {
+        await p.remove('pace_user');
+      }
+      if (accessToken != null) {
+        await p.setString('pace_token', accessToken!);
+      } else {
+        await p.remove('pace_token');
+      }
+      await p.setString('pace_todos', jsonEncode(todos.map((t) => t.toJson()).toList()));
+      await p.setStringList('pace_stages', completedStages.toList());
+      await p.setString('pace_tracks', jsonEncode(tracks.map((t) => t.toJson()).toList()));
+      await p.setString('pace_active_track', activeTrackId);
+      await p.setString('pace_system_rules', jsonEncode(systemRules.map((r) => r.toJson()).toList()));
+      await p.setString('pace_notifications', notifications.toJsonString());
+      await p.setBool('pace_lock_enabled', appLockEnabled);
+      await p.setBool('pace_bio_enabled', biometricEnabled);
+      if (lockPin != null) await p.setString('pace_lock_pin', lockPin!);
     }
-    if (accessToken != null) {
-      await p.setString('pace_token', accessToken!);
-    } else {
-      await p.remove('pace_token');
-    }
-    await p.setString('pace_todos', jsonEncode(todos.map((t) => t.toJson()).toList()));
-    await p.setStringList('pace_stages', completedStages.toList());
-    await p.setString('pace_notifications', notifications.toJsonString());
-    await p.setBool('pace_lock_enabled', appLockEnabled);
-    await p.setBool('pace_bio_enabled', biometricEnabled);
-    if (lockPin != null) await p.setString('pace_lock_pin', lockPin!);
+    if (syncCloud) _scheduleCloudSync();
   }
 
   void setTab(int index) {
@@ -158,8 +264,9 @@ class PaceStore extends ChangeNotifier {
     api.accessToken = accessToken;
     currentUser = PaceUser.fromJson(res['user'] as Map<String, dynamic>);
     authMode = AppAuthMode.signedIn;
-    await _persist();
+    await _persist(syncCloud: false);
     notifyListeners();
+    unawaited(pullCloudSnapshot());
   }
 
   bool _googleInitialized = false;
@@ -197,8 +304,9 @@ class PaceStore extends ChangeNotifier {
     api.accessToken = accessToken;
     currentUser = PaceUser.fromJson(res['user'] as Map<String, dynamic>);
     authMode = AppAuthMode.signedIn;
-    await _persist();
+    await _persist(syncCloud: false);
     notifyListeners();
+    unawaited(pullCloudSnapshot());
   }
 
   Future<void> signInWithGoogle({
@@ -215,8 +323,9 @@ class PaceStore extends ChangeNotifier {
     api.accessToken = accessToken;
     currentUser = PaceUser.fromJson(res['user'] as Map<String, dynamic>);
     authMode = AppAuthMode.signedIn;
-    await _persist();
+    await _persist(syncCloud: false);
     notifyListeners();
+    unawaited(pullCloudSnapshot());
   }
 
   Future<void> registerWithEmail({
@@ -235,8 +344,9 @@ class PaceStore extends ChangeNotifier {
     api.accessToken = accessToken;
     currentUser = PaceUser.fromJson(res['user'] as Map<String, dynamic>);
     authMode = AppAuthMode.signedIn;
-    await _persist();
+    await _persist(syncCloud: false);
     notifyListeners();
+    unawaited(pullCloudSnapshot());
   }
 
   void signInDemoLocal() {
@@ -251,12 +361,13 @@ class PaceStore extends ChangeNotifier {
   }
 
   void logout() {
+    _syncTimer?.cancel();
     authMode = AppAuthMode.unset;
     currentUser = null;
     accessToken = null;
     api.accessToken = null;
     activeTab = 0;
-    _persist();
+    _persist(syncCloud: false);
     notifyListeners();
   }
 
@@ -310,18 +421,42 @@ class PaceStore extends ChangeNotifier {
 
   void applyImport({
     required List<PaceTodo> importedTodos,
+    required List<PaceTrack> importedTracks,
+    required List<PaceSystemRule> importedSystemRules,
     required Set<String> importedStages,
     required bool replace,
   }) {
     if (replace) {
-      todos = List<PaceTodo>.from(importedTodos);
-      completedStages
-        ..clear()
-        ..addAll(importedStages);
+      if (importedTodos.isNotEmpty) todos = List<PaceTodo>.from(importedTodos);
+      if (importedTracks.isNotEmpty) {
+        tracks = List<PaceTrack>.from(importedTracks);
+        activeTrackId = tracks.first.id;
+      }
+      if (importedSystemRules.isNotEmpty || importedTracks.isNotEmpty) {
+        systemRules = List<PaceSystemRule>.from(importedSystemRules);
+      }
+      if (importedStages.isNotEmpty || importedTracks.isNotEmpty) {
+        completedStages
+          ..clear()
+          ..addAll(importedStages);
+      }
     } else {
-      final existingIds = todos.map((t) => t.id).toSet();
+      final existingTodoIds = todos.map((t) => t.id).toSet();
       for (final t in importedTodos) {
-        if (!existingIds.contains(t.id)) todos.insert(0, t);
+        if (!existingTodoIds.contains(t.id)) todos.insert(0, t);
+      }
+      final existingTrackIds = tracks.map((t) => t.id).toSet();
+      for (final tr in importedTracks) {
+        if (!existingTrackIds.contains(tr.id)) {
+          tracks.add(tr);
+        }
+      }
+      if (importedTracks.isNotEmpty) {
+        activeTrackId = importedTracks.first.id;
+      }
+      final existingRuleIds = systemRules.map((r) => r.id).toSet();
+      for (final r in importedSystemRules) {
+        if (!existingRuleIds.contains(r.id)) systemRules.add(r);
       }
       completedStages.addAll(importedStages);
     }
@@ -329,14 +464,286 @@ class PaceStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void addTrack(PaceTrack track) {
+  void addTrack(PaceTrack track, {List<PaceSystemRule> autoRules = const [], List<PaceTodo> autoTodos = const []}) {
     tracks.add(track);
     activeTrackId = track.id;
+    final existingRuleIds = systemRules.map((r) => r.id).toSet();
+    for (final r in autoRules) {
+      if (!existingRuleIds.contains(r.id)) systemRules.add(r);
+    }
+    final existingTodoIds = todos.map((t) => t.id).toSet();
+    for (final t in autoTodos) {
+      if (!existingTodoIds.contains(t.id)) todos.insert(0, t);
+    }
+    _persist();
+    notifyListeners();
+  }
+
+  void updateTrackMeta(
+    String trackId, {
+    required String title,
+    required String description,
+    required List<StageDef> stages,
+  }) {
+    final idx = tracks.indexWhere((t) => t.id == trackId);
+    if (idx == -1) return;
+    final old = tracks[idx];
+    tracks[idx] = PaceTrack(
+      id: old.id,
+      title: title,
+      description: description,
+      stages: stages,
+      subjects: old.subjects,
+      weightByTime: old.weightByTime,
+    );
+    _persist();
+    notifyListeners();
+  }
+
+  bool deleteTrack(String trackId) {
+    if (tracks.length <= 1) return false;
+    final idx = tracks.indexWhere((t) => t.id == trackId);
+    if (idx == -1) return false;
+    final removed = tracks.removeAt(idx);
+    final removedTopicIds = removed.subjects
+        .expand((s) => s.units.expand((u) => u.topics.map((t) => t.id)))
+        .toSet();
+    completedStages.removeWhere((k) => removedTopicIds.contains(k.split('::').first));
+    systemRules.removeWhere((r) => r.trackId == trackId);
+    for (final t in todos) {
+      if (t.topicId != null && removedTopicIds.contains(t.topicId)) {
+        t.topicId = null;
+        t.stageKey = null;
+      }
+    }
+    if (activeTrackId == trackId) activeTrackId = tracks.first.id;
+    _persist();
+    notifyListeners();
+    return true;
+  }
+
+  /// Appends/merges or replaces an existing track's syllabus from parsed CSV/JSON while keeping track ID intact.
+  void mergeSyllabusIntoTrack(
+    String trackId, {
+    required List<PaceSubject> subjects,
+    required List<PaceSystemRule> autoRules,
+    required List<PaceTodo> autoTodos,
+    required bool replaceSubjects,
+  }) {
+    final idx = tracks.indexWhere((t) => t.id == trackId);
+    if (idx == -1) return;
+    final tr = tracks[idx];
+
+    if (replaceSubjects) {
+      final oldTopicIds = tr.subjects
+          .expand((s) => s.units.expand((u) => u.topics.map((t) => t.id)))
+          .toSet();
+      completedStages.removeWhere((k) => oldTopicIds.contains(k.split('::').first));
+      tr.subjects
+        ..clear()
+        ..addAll(subjects);
+      systemRules.removeWhere((r) => r.trackId == trackId);
+    } else {
+      for (final incoming in subjects) {
+        final existingSubIdx = tr.subjects.indexWhere(
+          (s) => s.name.trim().toLowerCase() == incoming.name.trim().toLowerCase(),
+        );
+        if (existingSubIdx == -1) {
+          tr.subjects.add(incoming);
+        } else {
+          final existingSub = tr.subjects[existingSubIdx];
+          for (final inUnit in incoming.units) {
+            final existingUnitIdx = existingSub.units.indexWhere(
+              (u) => u.name.trim().toLowerCase() == inUnit.name.trim().toLowerCase(),
+            );
+            if (existingUnitIdx == -1) {
+              existingSub.units.add(inUnit);
+            } else {
+              existingSub.units[existingUnitIdx].topics.addAll(inUnit.topics);
+            }
+          }
+        }
+      }
+    }
+
+    for (final r in autoRules) {
+      systemRules.add(
+        PaceSystemRule(
+          id: 'sys-$trackId-${DateTime.now().microsecondsSinceEpoch}-${r.name.hashCode}',
+          trackId: trackId,
+          name: r.name,
+          phase: r.phase,
+          tags: r.tags,
+          keywords: r.keywords,
+        ),
+      );
+    }
+    final existingTodoIds = todos.map((t) => t.id).toSet();
+    for (final t in autoTodos) {
+      if (!existingTodoIds.contains(t.id)) todos.insert(0, t);
+    }
+    activeTrackId = trackId;
+    _persist();
+    notifyListeners();
+  }
+
+  void addSubject(String trackId, PaceSubject subject) {
+    final idx = tracks.indexWhere((t) => t.id == trackId);
+    if (idx == -1) return;
+    tracks[idx].subjects.add(subject);
+    _persist();
+    notifyListeners();
+  }
+
+  void updateSubject(
+    String trackId,
+    String subjectId, {
+    required String name,
+    String? paperCode,
+    String? examDate,
+    String? category,
+  }) {
+    final tIdx = tracks.indexWhere((t) => t.id == trackId);
+    if (tIdx == -1) return;
+    final sIdx = tracks[tIdx].subjects.indexWhere((s) => s.id == subjectId);
+    if (sIdx == -1) return;
+    final old = tracks[tIdx].subjects[sIdx];
+    tracks[tIdx].subjects[sIdx] = PaceSubject(
+      id: old.id,
+      name: name,
+      units: old.units,
+      paperCode: (paperCode != null && paperCode.trim().isNotEmpty) ? paperCode.trim() : null,
+      examDate: (examDate != null && examDate.trim().isNotEmpty) ? examDate.trim() : null,
+      category: (category != null && category.trim().isNotEmpty) ? category.trim() : null,
+    );
+    _persist();
+    notifyListeners();
+  }
+
+  void deleteSubject(String trackId, String subjectId) {
+    final tIdx = tracks.indexWhere((t) => t.id == trackId);
+    if (tIdx == -1) return;
+    final sIdx = tracks[tIdx].subjects.indexWhere((s) => s.id == subjectId);
+    if (sIdx == -1) return;
+    final removed = tracks[tIdx].subjects.removeAt(sIdx);
+    final topicIds = removed.units.expand((u) => u.topics.map((t) => t.id)).toSet();
+    completedStages.removeWhere((k) => topicIds.contains(k.split('::').first));
+    for (final t in todos) {
+      if (t.topicId != null && topicIds.contains(t.topicId)) {
+        t.topicId = null;
+        t.stageKey = null;
+      }
+    }
+    _persist();
+    notifyListeners();
+  }
+
+  void addUnit(String trackId, String subjectId, PaceUnit unit) {
+    final tIdx = tracks.indexWhere((t) => t.id == trackId);
+    if (tIdx == -1) return;
+    final sIdx = tracks[tIdx].subjects.indexWhere((s) => s.id == subjectId);
+    if (sIdx == -1) return;
+    tracks[tIdx].subjects[sIdx].units.add(unit);
+    _persist();
+    notifyListeners();
+  }
+
+  void updateUnit(String trackId, String subjectId, String unitId, {required String name}) {
+    final tIdx = tracks.indexWhere((t) => t.id == trackId);
+    if (tIdx == -1) return;
+    final sIdx = tracks[tIdx].subjects.indexWhere((s) => s.id == subjectId);
+    if (sIdx == -1) return;
+    final uIdx = tracks[tIdx].subjects[sIdx].units.indexWhere((u) => u.id == unitId);
+    if (uIdx == -1) return;
+    final old = tracks[tIdx].subjects[sIdx].units[uIdx];
+    tracks[tIdx].subjects[sIdx].units[uIdx] = PaceUnit(id: old.id, name: name, topics: old.topics);
+    _persist();
+    notifyListeners();
+  }
+
+  void deleteUnit(String trackId, String subjectId, String unitId) {
+    final tIdx = tracks.indexWhere((t) => t.id == trackId);
+    if (tIdx == -1) return;
+    final sIdx = tracks[tIdx].subjects.indexWhere((s) => s.id == subjectId);
+    if (sIdx == -1) return;
+    final uIdx = tracks[tIdx].subjects[sIdx].units.indexWhere((u) => u.id == unitId);
+    if (uIdx == -1) return;
+    final removed = tracks[tIdx].subjects[sIdx].units.removeAt(uIdx);
+    final topicIds = removed.topics.map((t) => t.id).toSet();
+    completedStages.removeWhere((k) => topicIds.contains(k.split('::').first));
+    for (final t in todos) {
+      if (t.topicId != null && topicIds.contains(t.topicId)) {
+        t.topicId = null;
+        t.stageKey = null;
+      }
+    }
+    _persist();
+    notifyListeners();
+  }
+
+  void addTopic(String trackId, String subjectId, String unitId, PaceTopic topic) {
+    final tIdx = tracks.indexWhere((t) => t.id == trackId);
+    if (tIdx == -1) return;
+    final sIdx = tracks[tIdx].subjects.indexWhere((s) => s.id == subjectId);
+    if (sIdx == -1) return;
+    final uIdx = tracks[tIdx].subjects[sIdx].units.indexWhere((u) => u.id == unitId);
+    if (uIdx == -1) return;
+    tracks[tIdx].subjects[sIdx].units[uIdx].topics.add(topic);
+    _persist();
+    notifyListeners();
+  }
+
+  void updateTopic(
+    String trackId,
+    String subjectId,
+    String unitId,
+    String topicId, {
+    required String title,
+    required int estMinutes,
+    required int phase,
+    required List<String> tags,
+  }) {
+    final tIdx = tracks.indexWhere((t) => t.id == trackId);
+    if (tIdx == -1) return;
+    final sIdx = tracks[tIdx].subjects.indexWhere((s) => s.id == subjectId);
+    if (sIdx == -1) return;
+    final uIdx = tracks[tIdx].subjects[sIdx].units.indexWhere((u) => u.id == unitId);
+    if (uIdx == -1) return;
+    final tpIdx = tracks[tIdx].subjects[sIdx].units[uIdx].topics.indexWhere((tp) => tp.id == topicId);
+    if (tpIdx == -1) return;
+    tracks[tIdx].subjects[sIdx].units[uIdx].topics[tpIdx] = PaceTopic(
+      id: topicId,
+      title: title,
+      estMinutes: estMinutes,
+      phase: phase,
+      tags: tags,
+    );
+    _persist();
+    notifyListeners();
+  }
+
+  void deleteTopic(String trackId, String subjectId, String unitId, String topicId) {
+    final tIdx = tracks.indexWhere((t) => t.id == trackId);
+    if (tIdx == -1) return;
+    final sIdx = tracks[tIdx].subjects.indexWhere((s) => s.id == subjectId);
+    if (sIdx == -1) return;
+    final uIdx = tracks[tIdx].subjects[sIdx].units.indexWhere((u) => u.id == unitId);
+    if (uIdx == -1) return;
+    tracks[tIdx].subjects[sIdx].units[uIdx].topics.removeWhere((tp) => tp.id == topicId);
+    completedStages.removeWhere((k) => k.startsWith('$topicId::'));
+    for (final t in todos) {
+      if (t.topicId == topicId) {
+        t.topicId = null;
+        t.stageKey = null;
+      }
+    }
+    _persist();
     notifyListeners();
   }
 
   void addSystemRule(PaceSystemRule rule) {
     systemRules.add(rule);
+    _persist();
     notifyListeners();
   }
 
@@ -402,10 +809,20 @@ class PaceStore extends ChangeNotifier {
     });
   }
 
+  /// Bidirectional interlink: toggling a linked To-Do updates Syllabus & Systems stage progress!
   void toggleTodo(String id) {
     final idx = todos.indexWhere((t) => t.id == id);
     if (idx == -1) return;
-    todos[idx].completed = !todos[idx].completed;
+    final todo = todos[idx];
+    todo.completed = !todo.completed;
+    if (todo.topicId != null && todo.stageKey != null) {
+      final stageId = '${todo.topicId}::${todo.stageKey}';
+      if (todo.completed) {
+        completedStages.add(stageId);
+      } else {
+        completedStages.remove(stageId);
+      }
+    }
     _persist();
     notifyListeners();
   }
@@ -440,14 +857,39 @@ class PaceStore extends ChangeNotifier {
   bool isStageDone(String topicId, String stageKey) =>
       completedStages.contains('$topicId::$stageKey');
 
+  /// Bidirectional interlink: toggling a Syllabus/System stage updates linked To-Dos!
   void toggleStage(String topicId, String stageKey) {
     final key = '$topicId::$stageKey';
-    if (completedStages.contains(key)) {
-      completedStages.remove(key);
-    } else {
+    final markDone = !completedStages.contains(key);
+    if (markDone) {
       completedStages.add(key);
+    } else {
+      completedStages.remove(key);
+    }
+    for (final t in todos) {
+      if (t.topicId == topicId && t.stageKey == stageKey) {
+        t.completed = markDone;
+      }
     }
     _persist();
+    notifyListeners();
+  }
+
+  /// Jumps directly to the track owning a linked topicId (used by To-Do -> Syllabus badge).
+  void jumpToTopic(String topicId) {
+    for (final tr in tracks) {
+      for (final s in tr.subjects) {
+        for (final u in s.units) {
+          if (u.topics.any((tp) => tp.id == topicId)) {
+            activeTrackId = tr.id;
+            activeTab = 1;
+            notifyListeners();
+            return;
+          }
+        }
+      }
+    }
+    activeTab = 1;
     notifyListeners();
   }
 
@@ -490,9 +932,11 @@ class PaceStore extends ChangeNotifier {
   }
 
   String exportBackupJson() => jsonEncode({
-        'schemaVersion': 1,
+        'schemaVersion': 2,
         'app': 'Elvyntra Pace',
         'exportedAt': DateTime.now().toIso8601String(),
+        'tracks': tracks.map((t) => t.toJson()).toList(),
+        'systemRules': systemRules.map((r) => r.toJson()).toList(),
         'completedStages': completedStages.toList(),
         'todos': todos.map((t) => t.toJson()).toList(),
       });
@@ -566,8 +1010,8 @@ class PaceStore extends ChangeNotifier {
         ),
       ];
 
-  static List<PaceSystemRule> _seedSystemRules() => const [
-        PaceSystemRule(
+  static List<PaceSystemRule> _seedSystemRules() => [
+        const PaceSystemRule(
           id: 'sys-cardio',
           trackId: 'trk-exam-prep',
           name: 'Cardiovascular System',
@@ -575,7 +1019,7 @@ class PaceStore extends ChangeNotifier {
           tags: ['cardio'],
           keywords: ['ecg', 'heart'],
         ),
-        PaceSystemRule(
+        const PaceSystemRule(
           id: 'sys-neuro',
           trackId: 'trk-exam-prep',
           name: 'Nervous System',

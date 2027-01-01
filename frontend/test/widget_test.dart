@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:elvyntra_pace/main.dart';
@@ -42,5 +43,195 @@ void main() {
     expect(csv.todos.first.ringAlarm, true);
 
     expect(PaceImportExport.sanitizeCsvCell('=1+1'), '"\'=1+1"');
+  });
+
+  test('Imports flat syllabus JSON array with auto-systems', () {
+    final flatJson = jsonEncode([
+      {
+        'Group': 'BMBIT02 - Emerging Technologies for Business',
+        'Unit': 'Unit 1: Foundations of Digital & Emerging Technologies',
+        'Topic': 'Evolution of Technology and Industry 4.0 - Evolution of technology',
+        'Minutes': 50,
+        'Tags': 'IT, BMBIT02, Exam-13Jan, Unit-1',
+      },
+      {
+        'Group': 'BMBMK02 - Marketing & Web Analytics',
+        'Unit': 'Unit 1: Introduction to Marketing Analytics',
+        'Topic': 'Fundamentals of Marketing Analytics - Meaning of marketing analytics',
+        'Minutes': 30,
+        'Tags': 'Marketing, BMBMK02, Exam-16Jan, Unit-1',
+      },
+    ]);
+
+    final preview = PaceImportExport.parseImport(filename: 'aktu-flat.json', content: flatJson);
+    expect(preview.tracks.length, 1);
+    expect(preview.tracks.first.subjects.length, 2);
+    expect(preview.totalImportedTopics, 2);
+    expect(preview.systemRules.any((r) => r.name == 'IT Track'), true);
+    expect(preview.systemRules.any((r) => r.name == 'Marketing Track'), true);
+  });
+
+  test('Imports nested university syllabus JSON with exam reminders & full module interlinking', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = PaceStore();
+    await store.init();
+
+    final nestedJson = jsonEncode({
+      'university': 'AKTU, Lucknow',
+      'program': 'MBA (General)',
+      'semester': 3,
+      'subjects': [
+        {
+          'paper_code': 'BMBIT02',
+          'subject_name': 'Emerging Technologies for Business',
+          'category': 'Information Technology (IT)',
+          'exam_date': '2027-01-13',
+          'units': [
+            {
+              'unit_number': 1,
+              'chapter_title': 'Foundations',
+              'lecture_hours': 4,
+              'topics': [
+                {
+                  'topic': 'Industry 4.0',
+                  'subtopics': ['Evolution of technology', 'Fourth Industrial Revolution'],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    final preview = PaceImportExport.parseImport(filename: 'aktu-nested.json', content: nestedJson);
+    expect(preview.tracks.length, 1);
+    expect(preview.tracks.first.title, 'MBA (General) · Sem 3');
+    expect(preview.totalImportedTopics, 2);
+    expect(preview.todos.length, 1); // auto exam revision reminder
+    expect(preview.todos.first.dueDate, '2027-01-13');
+
+    store.applyImport(
+      importedTodos: preview.todos,
+      importedTracks: preview.tracks,
+      importedSystemRules: preview.systemRules,
+      importedStages: preview.completedStages,
+      replace: false,
+    );
+
+    final topic = store.activeTrack.subjects.first.units.first.topics.first;
+    final stageKey = store.activeTrack.stages.first.key;
+    final examTodo = store.todos.firstWhere((t) => t.topicId == topic.id);
+
+    // Checking To-Do -> updates Syllabus & Systems live!
+    expect(store.isStageDone(topic.id, stageKey), false);
+    store.toggleTodo(examTodo.id);
+    expect(store.isStageDone(topic.id, stageKey), true);
+
+    // Unchecking Syllabus/Systems stage -> updates To-Do live!
+    store.toggleStage(topic.id, stageKey);
+    expect(examTodo.completed, false);
+  });
+
+  test('Syllabus CSV import & existing track CRUD/merge work cleanly', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = PaceStore();
+    await store.init();
+
+    final csvPreview = PaceImportExport.parseImport(
+      filename: 'my-syllabus.csv',
+      content: PaceImportExport.syllabusCsvTemplate,
+      customTrackTitle: 'Medical Sem 1',
+    );
+    expect(csvPreview.tracks.length, 1);
+    expect(csvPreview.tracks.first.title, 'Medical Sem 1');
+    expect(csvPreview.tracks.first.subjects.length, 2);
+    expect(csvPreview.totalImportedTopics, 3);
+    expect(csvPreview.todos.length, 2); // exam reminders for both subjects
+
+    final tr = csvPreview.tracks.first;
+    store.addTrack(tr, autoRules: csvPreview.systemRules, autoTodos: csvPreview.todos);
+    expect(store.activeTrack.title, 'Medical Sem 1');
+
+    // Edit track metadata
+    store.updateTrackMeta(
+      tr.id,
+      title: 'Medical Year 1',
+      description: 'Updated description',
+      stages: tr.stages,
+    );
+    expect(store.activeTrack.title, 'Medical Year 1');
+
+    // Merge another CSV topic into existing Physiology subject
+    final mergeCsv = PaceImportExport.parseImport(
+      filename: 'extra.csv',
+      content: 'subject,unit,topic,minutes,tags\n"Physiology","Unit 1: Basics","Cardiac Cycle",35,"cardio"',
+    );
+    store.mergeSyllabusIntoTrack(
+      tr.id,
+      subjects: mergeCsv.tracks.first.subjects,
+      autoRules: mergeCsv.systemRules,
+      autoTodos: mergeCsv.todos,
+      replaceSubjects: false,
+    );
+    final phys = store.activeTrack.subjects.firstWhere((s) => s.name == 'Physiology');
+    expect(phys.units.first.topics.length, 3);
+
+    // Edit & delete topic
+    final firstTopic = phys.units.first.topics.first;
+    store.updateTopic(tr.id, phys.id, phys.units.first.id, firstTopic.id,
+        title: 'Intro Revised', estMinutes: 25, phase: 2, tags: ['core']);
+    expect(phys.units.first.topics.first.title, 'Intro Revised');
+
+    store.deleteTopic(tr.id, phys.id, phys.units.first.id, firstTopic.id);
+    expect(phys.units.first.topics.length, 2);
+
+    // Delete track
+    expect(store.deleteTrack(tr.id), true);
+    expect(store.tracks.any((t) => t.id == tr.id), false);
+  });
+
+  testWidgets('Syllabus New Track sheet exposes Manual, CSV, and JSON tabs', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final store = PaceStore();
+    await store.init();
+    store.continueOffline();
+    store.setTab(1);
+
+    await tester.pumpWidget(ElvyntraPaceApp(store: store));
+    await tester.pumpAndSettle();
+
+    expect(find.text('+ New track'), findsOneWidget);
+    expect(find.text('Edit track'), findsOneWidget);
+
+    await tester.tap(find.text('+ New track'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Manual'), findsOneWidget);
+    expect(find.text('CSV'), findsOneWidget);
+    expect(find.text('JSON'), findsOneWidget);
+
+    // Select Custom stage preset and verify custom stage builder renders
+    await tester.tap(find.text('V / R / Q (Video · Revision · Practice)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Custom stages…').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Add custom stage'), findsOneWidget);
+    expect(find.text('Stage 1 label'), findsOneWidget);
+  });
+
+  testWidgets('Settings removes export option and keeps Import Data', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final store = PaceStore();
+    await store.init();
+    store.continueOffline();
+    store.setTab(3);
+
+    await tester.pumpWidget(ElvyntraPaceApp(store: store));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Import Data'), findsOneWidget);
+    expect(find.text('Import & Export Data'), findsNothing);
+    expect(find.text('Export JSON'), findsNothing);
+    expect(find.text('Export PDF Report'), findsNothing);
   });
 }

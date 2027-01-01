@@ -108,6 +108,7 @@ export async function buildServer(options?: { store?: IPaceStore }) {
   await app.register(cors, {
     origin: isProd ? allowedOrigins : true,
     credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-Trace-Id'],
   });
 
@@ -731,6 +732,232 @@ export async function buildServer(options?: { store?: IPaceStore }) {
     const response = { applied, skipped, serverTime: now };
     if (scopedIdem) await store.saveIdempotency(scopedIdem, req.authUser!.sub, '/v1/sync/push', 200, response);
     return response;
+  });
+
+  // Full per-user cloud snapshot sync (cross-device Web <-> Android <-> Desktop)
+  const scopeId = (uid: string, raw: string) => (raw.startsWith(`u_${uid}_`) ? raw : `u_${uid}_${raw}`);
+  const unscopeId = (uid: string, raw: string) =>
+    raw.startsWith(`u_${uid}_`) ? raw.slice(`u_${uid}_`.length) : raw;
+
+  const snapshotSchema = z.object({
+    tracks: z
+      .array(
+        z.object({
+          id: z.string().min(1).max(160),
+          title: z.string().min(1).max(200),
+          description: z.string().max(1000).default(''),
+          weightByTime: z.boolean().default(true),
+          stages: z
+            .array(
+              z.object({
+                key: z.string().min(1).max(16),
+                label: z.string().min(1).max(60),
+                shortLabel: z.string().min(1).max(8),
+              }),
+            )
+            .min(1)
+            .max(12),
+          subjects: z.array(
+            z.object({
+              id: z.string().min(1).max(160),
+              name: z.string().min(1).max(240),
+              units: z.array(
+                z.object({
+                  id: z.string().min(1).max(160),
+                  name: z.string().min(1).max(240),
+                  topics: z.array(
+                    z.object({
+                      id: z.string().min(1).max(160),
+                      title: z.string().min(1).max(400),
+                      estMinutes: z.number().int().min(1).max(1000).default(30),
+                      phase: z.number().int().min(1).max(50).default(1),
+                      tags: z.array(z.string().max(80)).max(30).default([]),
+                    }),
+                  ),
+                }),
+              ),
+            }),
+          ),
+        }),
+      )
+      .max(50),
+    systemRules: z
+      .array(
+        z.object({
+          id: z.string().min(1).max(160),
+          trackId: z.string().min(1).max(160),
+          name: z.string().min(1).max(200),
+          phase: z.number().int().min(1).max(50).default(1),
+          tags: z.array(z.string().max(80)).max(30).default([]),
+          keywords: z.array(z.string().max(80)).max(30).default([]),
+        }),
+      )
+      .max(200)
+      .default([]),
+    completedStages: z.array(z.string().max(200)).max(5000).default([]),
+    todos: z
+      .array(
+        z.object({
+          id: z.string().min(1).max(160),
+          title: z.string().min(1).max(300),
+          topicId: z.string().max(160).nullable().optional(),
+          stageKey: z.string().max(16).nullable().optional(),
+          dueDate: z.string().max(20).nullable().optional(),
+          dueTime: z.string().max(10).nullable().optional(),
+          reminderOffsetMins: z.number().int().min(0).max(10080).nullable().optional(),
+          ringAlarm: z.boolean().default(false),
+          priority: z.string().default('medium'),
+          completed: z.boolean().default(false),
+        }),
+      )
+      .max(2000)
+      .default([]),
+  });
+
+  app.get('/v1/sync/snapshot', async (req, reply) => {
+    if (!(await requireAuth(req, reply))) return;
+    const uid = req.authUser!.sub;
+    const [tracks, stageRows, todos] = await Promise.all([
+      store.listTracks(uid),
+      store.listStageProgress(uid),
+      store.listAllUserTodos(uid),
+    ]);
+    const ruleLists = await Promise.all(tracks.map((tr) => store.listSystemRules(tr.id)));
+    const rules = ruleLists.flat();
+
+    return {
+      tracks: tracks.map((tr) => ({
+        id: unscopeId(uid, tr.id),
+        title: tr.title,
+        description: tr.description,
+        weightByTime: tr.weightMode === 'TIME',
+        stages: tr.stagePreset,
+        subjects: tr.subjects.map((s) => ({
+          id: unscopeId(uid, s.id),
+          name: s.name,
+          units: s.units.map((u) => ({
+            id: unscopeId(uid, u.id),
+            name: u.name,
+            topics: u.topics.map((tp) => ({
+              id: unscopeId(uid, tp.id),
+              title: tp.title,
+              estMinutes: tp.estMinutes,
+              phase: tp.phase,
+              tags: tp.tags,
+            })),
+          })),
+        })),
+      })),
+      systemRules: rules.map((r) => ({
+        id: unscopeId(uid, r.id),
+        trackId: unscopeId(uid, r.trackId),
+        name: r.name,
+        phase: r.phase,
+        tags: r.matchTags,
+        keywords: r.matchKeywords,
+      })),
+      completedStages: stageRows
+        .filter((st) => st.completedAt !== null)
+        .map((st) => `${unscopeId(uid, st.topicId)}::${st.stageKey}`),
+      todos: todos.map((td) => ({
+        id: unscopeId(uid, td.id),
+        title: td.title,
+        topicId: td.topicId ? unscopeId(uid, td.topicId) : null,
+        stageKey: td.stageKey,
+        dueDate: td.dueDate,
+        dueTime: td.dueTime,
+        reminderOffsetMins: td.reminderOffsetMins,
+        ringAlarm: td.ringAlarm,
+        priority: td.priority.toLowerCase(),
+        completed: td.completedAt !== null,
+      })),
+      serverTime: new Date().toISOString(),
+    };
+  });
+
+  app.put('/v1/sync/snapshot', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req, reply) => {
+    if (!(await requireAuth(req, reply))) return;
+    const parsed = snapshotSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? 'Invalid sync snapshot.' });
+    }
+    const uid = req.authUser!.sub;
+    const now = new Date().toISOString();
+
+    const scopedTracks = parsed.data.tracks.map((tr) => ({
+      id: scopeId(uid, tr.id),
+      userId: uid,
+      title: tr.title,
+      description: tr.description,
+      targetDate: null,
+      weightMode: (tr.weightByTime ? 'TIME' : 'COUNT') as 'TIME' | 'COUNT',
+      stagePreset: tr.stages,
+      subjects: tr.subjects.map((s) => ({
+        id: scopeId(uid, s.id),
+        name: s.name,
+        units: s.units.map((u) => ({
+          id: scopeId(uid, u.id),
+          name: u.name,
+          topics: u.topics.map((tp) => ({
+            id: scopeId(uid, tp.id),
+            title: tp.title,
+            estMinutes: tp.estMinutes,
+            phase: tp.phase,
+            tags: tp.tags,
+          })),
+        })),
+      })),
+      updatedAt: now,
+    }));
+
+    const scopedRules = parsed.data.systemRules.map((r) => ({
+      id: scopeId(uid, r.id),
+      trackId: scopeId(uid, r.trackId),
+      name: r.name,
+      phase: r.phase,
+      colorHex: '#D97706',
+      matchTags: r.tags,
+      matchKeywords: r.keywords,
+    }));
+
+    const completedStages = parsed.data.completedStages
+      .filter((k) => k.includes('::'))
+      .map((k) => {
+        const sep = k.lastIndexOf('::');
+        return {
+          topicId: scopeId(uid, k.slice(0, sep)),
+          stageKey: k.slice(sep + 2),
+        };
+      });
+
+    const scopedTodos = parsed.data.todos.map((td) => {
+      const upperPrio = td.priority.toUpperCase();
+      const priority: 'LOW' | 'MEDIUM' | 'HIGH' =
+        upperPrio === 'LOW' || upperPrio === 'HIGH' ? upperPrio : 'MEDIUM';
+      return {
+        id: scopeId(uid, td.id),
+        userId: uid,
+        topicId: td.topicId ? scopeId(uid, td.topicId) : null,
+        stageKey: td.stageKey ?? null,
+        title: td.title,
+        dueDate: td.dueDate ?? null,
+        dueTime: td.dueTime ?? null,
+        reminderOffsetMins: td.reminderOffsetMins ?? null,
+        ringAlarm: td.ringAlarm,
+        priority,
+        completedAt: td.completed ? now : null,
+        updatedAt: now,
+        deletedAt: null,
+      };
+    });
+
+    await store.replaceUserSnapshot(uid, {
+      tracks: scopedTracks,
+      systemRules: scopedRules,
+      completedStages,
+      todos: scopedTodos,
+    });
+    return { synced: true, serverTime: now };
   });
 
   // Support: Bug Report / Feedback

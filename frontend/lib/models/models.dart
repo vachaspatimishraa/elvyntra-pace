@@ -103,6 +103,14 @@ class StageDef {
   final String key;
   final String label;
   final String shortLabel;
+
+  Map<String, dynamic> toJson() => {'key': key, 'label': label, 'shortLabel': shortLabel};
+
+  factory StageDef.fromJson(Map<String, dynamic> j) => StageDef(
+        key: (j['key'] ?? 'D') as String,
+        label: (j['label'] ?? 'Done') as String,
+        shortLabel: (j['shortLabel'] ?? j['key'] ?? 'D') as String,
+      );
 }
 
 class PaceTopic {
@@ -119,6 +127,22 @@ class PaceTopic {
   final int estMinutes;
   final int phase;
   final List<String> tags;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'estMinutes': estMinutes,
+        'phase': phase,
+        'tags': tags,
+      };
+
+  factory PaceTopic.fromJson(Map<String, dynamic> j) => PaceTopic(
+        id: (j['id'] ?? '') as String,
+        title: (j['title'] ?? '') as String,
+        estMinutes: (j['estMinutes'] as num?)?.toInt() ?? 30,
+        phase: (j['phase'] as num?)?.toInt() ?? 1,
+        tags: ((j['tags'] as List<dynamic>?) ?? const []).map((e) => e.toString()).toList(),
+      );
 }
 
 class PaceUnit {
@@ -126,13 +150,58 @@ class PaceUnit {
   final String id;
   final String name;
   final List<PaceTopic> topics;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'topics': topics.map((t) => t.toJson()).toList(),
+      };
+
+  factory PaceUnit.fromJson(Map<String, dynamic> j) => PaceUnit(
+        id: (j['id'] ?? '') as String,
+        name: (j['name'] ?? '') as String,
+        topics: ((j['topics'] as List<dynamic>?) ?? const [])
+            .map((e) => PaceTopic.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
 }
 
 class PaceSubject {
-  PaceSubject({required this.id, required this.name, required this.units});
+  PaceSubject({
+    required this.id,
+    required this.name,
+    required this.units,
+    this.examDate,
+    this.paperCode,
+    this.category,
+  });
+
   final String id;
   final String name;
   final List<PaceUnit> units;
+  final String? examDate;
+  final String? paperCode;
+  final String? category;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        if (examDate != null) 'examDate': examDate,
+        if (paperCode != null) 'paperCode': paperCode,
+        if (category != null) 'category': category,
+        'units': units.map((u) => u.toJson()).toList(),
+      };
+
+  factory PaceSubject.fromJson(Map<String, dynamic> j) => PaceSubject(
+        id: (j['id'] ?? '') as String,
+        name: (j['name'] ?? '') as String,
+        examDate: j['examDate'] as String?,
+        paperCode: j['paperCode'] as String?,
+        category: j['category'] as String?,
+        units: ((j['units'] as List<dynamic>?) ?? const [])
+            .map((e) => PaceUnit.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
 }
 
 class PaceTrack {
@@ -151,6 +220,28 @@ class PaceTrack {
   final List<StageDef> stages;
   final List<PaceSubject> subjects;
   bool weightByTime;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'description': description,
+        'weightByTime': weightByTime,
+        'stages': stages.map((s) => s.toJson()).toList(),
+        'subjects': subjects.map((s) => s.toJson()).toList(),
+      };
+
+  factory PaceTrack.fromJson(Map<String, dynamic> j) => PaceTrack(
+        id: (j['id'] ?? '') as String,
+        title: (j['title'] ?? 'Track') as String,
+        description: (j['description'] ?? '') as String,
+        weightByTime: (j['weightByTime'] ?? true) as bool,
+        stages: ((j['stages'] as List<dynamic>?) ?? const [])
+            .map((e) => StageDef.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        subjects: ((j['subjects'] as List<dynamic>?) ?? const [])
+            .map((e) => PaceSubject.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
 }
 
 class PaceSystemRule {
@@ -171,7 +262,8 @@ class PaceSystemRule {
   final List<String> keywords;
 
   bool matchesTopic(PaceTopic topic, String unitName) {
-    if (topic.tags.any((t) => tags.contains(t))) return true;
+    final lowerTopicTags = topic.tags.map((t) => t.toLowerCase()).toSet();
+    if (tags.any((t) => lowerTopicTags.contains(t.toLowerCase()))) return true;
     final haystack = '${topic.title} $unitName';
     for (final kw in keywords) {
       final escaped = RegExp.escape(kw.trim());
@@ -181,6 +273,24 @@ class PaceSystemRule {
     }
     return false;
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'trackId': trackId,
+        'name': name,
+        'phase': phase,
+        'tags': tags,
+        'keywords': keywords,
+      };
+
+  factory PaceSystemRule.fromJson(Map<String, dynamic> j) => PaceSystemRule(
+        id: (j['id'] ?? '') as String,
+        trackId: (j['trackId'] ?? '') as String,
+        name: (j['name'] ?? '') as String,
+        phase: (j['phase'] as num?)?.toInt() ?? 1,
+        tags: ((j['tags'] as List<dynamic>?) ?? const []).map((e) => e.toString()).toList(),
+        keywords: ((j['keywords'] as List<dynamic>?) ?? const []).map((e) => e.toString()).toList(),
+      );
 }
 
 class NotificationSettings {
