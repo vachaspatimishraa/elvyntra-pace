@@ -237,12 +237,12 @@ class _AuthScreenState extends State<AuthScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Center(child: PaceAppIcon(size: 48)),
+                    const Center(child: PaceAppIcon(size: 54)),
                     const SizedBox(height: 10),
                     Text(
-                      _isSignup ? 'Create your account' : 'Welcome to Elvyntra Pace',
+                      _isSignup ? 'Create your account' : 'Welcome to Pace',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: -0.02, color: tk.text),
+                      style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: -0.02, color: tk.text),
                     ),
                     const SizedBox(height: 2),
                     Text(
@@ -250,6 +250,8 @@ class _AuthScreenState extends State<AuthScreen> {
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 12.5, color: tk.textMuted),
                     ),
+                    const SizedBox(height: 5),
+                    const PoweredByElvyntra(fontSize: 10.5),
                     const SizedBox(height: 18),
                     if (_isSignup) ...[
                       Text('Full name', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: tk.textSoft)),

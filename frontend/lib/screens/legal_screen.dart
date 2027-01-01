@@ -31,8 +31,10 @@ class LegalScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Elvyntra Pace · $title',
+                Text('Pace · $title',
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: tk.limeText)),
+                const SizedBox(height: 2),
+                Text('powered by elvyntra', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: tk.textMuted)),
                 const SizedBox(height: 4),
                 Text('Effective Date: $lastUpdated', style: TextStyle(fontSize: 12, color: tk.textSoft)),
                 const SizedBox(height: 2),
@@ -69,11 +71,11 @@ class LegalScreen extends StatelessWidget {
 const _privacySections = <(String, String)>[
   (
     '1. Overview',
-    'Elvyntra Pace ("we", "our", "us") respects your privacy. This Privacy Policy explains how we collect, use, store, and protect your information when you use the Elvyntra Pace web app and mobile application.'
+    'Pace (powered by elvyntra) ("we", "our", "us") respects your privacy. This Privacy Policy explains how we collect, use, store, and protect your information when you use the Pace web app and mobile application.'
   ),
   (
     '2. Offline Mode vs. Signed-In Accounts',
-    'You can use Elvyntra Pace completely offline without creating an account. In offline mode, all tracks, syllabus items, tasks, and preferences remain stored locally on your device only and are not sent to our servers.'
+    'You can use Pace completely offline without creating an account. In offline mode, all tracks, syllabus items, tasks, and preferences remain stored locally on your device only and are not sent to our servers.'
   ),
   (
     '3. Information We Collect (When Signed In)',
@@ -96,7 +98,7 @@ const _privacySections = <(String, String)>[
   ),
   (
     '6. Third-Party Infrastructure',
-    'We use the following service providers solely to operate Elvyntra Pace:\n'
+    'We use the following service providers solely to operate Pace:\n'
         '• Vercel — web application hosting\n'
         '• Render — backend API hosting\n'
         '• Neon — managed PostgreSQL database\n'
@@ -109,7 +111,7 @@ const _privacySections = <(String, String)>[
   ),
   (
     '8. Children\'s Privacy',
-    'Elvyntra Pace is not intended for children under 13 without parental or guardian supervision. If you believe a child has submitted personal information without consent, please contact us for removal.'
+    'Pace is not intended for children under 13 without parental or guardian supervision. If you believe a child has submitted personal information without consent, please contact us for removal.'
   ),
   (
     '9. Contact & Updates',
@@ -120,11 +122,11 @@ const _privacySections = <(String, String)>[
 const _termsSections = <(String, String)>[
   (
     '1. Acceptance of Terms',
-    'By accessing or using Elvyntra Pace (web or mobile app), you agree to be bound by these Terms & Conditions. If you do not agree, please discontinue use.'
+    'By accessing or using Pace (powered by elvyntra, web or mobile app), you agree to be bound by these Terms & Conditions. If you do not agree, please discontinue use.'
   ),
   (
     '2. Service Description',
-    'Elvyntra Pace is an offline-first productivity and learning tracker for managing to-do tasks, syllabus tracks, custom progress stages, cross-cutting systems, focus timers, and CSV/JSON syllabus imports.'
+    'Pace is an offline-first productivity and learning tracker for managing to-do tasks, syllabus tracks, custom progress stages, cross-cutting systems, focus timers, and CSV/JSON syllabus imports.'
   ),
   (
     '3. Accounts & Security',
@@ -132,7 +134,7 @@ const _termsSections = <(String, String)>[
   ),
   (
     '4. User Content & Imports',
-    'You retain full ownership of all syllabi, tasks, notes, and files you create or import into Elvyntra Pace. You agree that you have the right to import any syllabus content you upload and will not use the service for unlawful, abusive, or malicious content.'
+    'You retain full ownership of all syllabi, tasks, notes, and files you create or import into Pace. You agree that you have the right to import any syllabus content you upload and will not use the service for unlawful, abusive, or malicious content.'
   ),
   (
     '5. Acceptable Use',
@@ -143,7 +145,7 @@ const _termsSections = <(String, String)>[
   ),
   (
     '6. Availability & Data Backup',
-    'We strive to keep Elvyntra Pace reliable, but the service is provided "as is" and "as available" without warranties of uninterrupted uptime. Please verify important exam schedules, reminders, and deadlines independently.'
+    'We strive to keep Pace reliable, but the service is provided "as is" and "as available" without warranties of uninterrupted uptime. Please verify important exam schedules, reminders, and deadlines independently.'
   ),
   (
     '7. Account Suspension or Termination',
@@ -151,7 +153,7 @@ const _termsSections = <(String, String)>[
   ),
   (
     '8. Limitation of Liability',
-    'To the fullest extent permitted by law, Elvyntra Pace and its creators shall not be liable for any indirect, incidental, or consequential damages resulting from missed reminders, data loss, or service interruptions.'
+    'To the fullest extent permitted by law, Pace (powered by elvyntra) and its creators shall not be liable for any indirect, incidental, or consequential damages resulting from missed reminders, data loss, or service interruptions.'
   ),
   (
     '9. Changes & Contact',

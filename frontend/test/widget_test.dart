@@ -14,7 +14,8 @@ void main() {
     await tester.pumpWidget(ElvyntraPaceApp(store: store));
     await tester.pumpAndSettle();
 
-    expect(find.text('Welcome to Elvyntra Pace'), findsOneWidget);
+    expect(find.text('Welcome to Pace'), findsOneWidget);
+    expect(find.text('powered by elvyntra'), findsOneWidget);
     expect(find.text('Continue with Google'), findsOneWidget);
     expect(find.text('Continue offline without signing up'), findsOneWidget);
     expect(find.text('Forgot password?'), findsOneWidget);

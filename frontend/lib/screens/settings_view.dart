@@ -50,7 +50,7 @@ class SettingsView extends StatelessWidget {
       try {
         await store.submitBugReport(type: type, summary: summaryCtrl.text, details: detailsCtrl.text);
         if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sent to Elvyntra Pace Ops inbox.')));
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sent to Pace Ops inbox.')));
         }
       } catch (e) {
         if (context.mounted) {
@@ -357,7 +357,7 @@ class SettingsView extends StatelessWidget {
             _NavRow(
               icon: Icons.bug_report_outlined,
               title: 'Report a Bug / Feedback',
-              subtitle: 'Sends directly to Elvyntra Pace Ops',
+              subtitle: 'Sends directly to Pace Ops',
               onTap: () => _openBugDialog(context),
             ),
             _NavRow(
@@ -388,8 +388,8 @@ class SettingsView extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Elvyntra Pace v1.0.0', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: tk.text)),
-                        Text('Powered by Elvyntra · Offline-First', style: TextStyle(fontSize: 11.5, color: tk.textMuted)),
+                        Text('Pace v1.0.0', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: tk.text)),
+                        Text('powered by elvyntra · Offline-First', style: TextStyle(fontSize: 11.5, color: tk.textMuted)),
                       ],
                     ),
                   ),

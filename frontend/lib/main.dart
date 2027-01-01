@@ -20,7 +20,7 @@ class ElvyntraPaceApp extends StatelessWidget {
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) => MaterialApp(
-        title: 'Elvyntra Pace',
+        title: 'Pace',
         debugShowCheckedModeBanner: false,
         themeMode: store.themeMode,
         theme: PaceTheme.light(),
@@ -79,12 +79,12 @@ class _LockScreenState extends State<_LockScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const PaceAppIcon(size: 52),
-              const SizedBox(height: 14),
-              Text('Elvyntra Pace is locked', style: Theme.of(context).textTheme.titleMedium),
+              const PaceAppIcon(size: 56),
+              const SizedBox(height: 12),
+              Text('Pace is locked', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 4),
               Text(
-                _error ?? 'Enter your 4-digit PIN (default: 1234)',
+                _error ?? 'Enter your 4-digit PIN',
                 style: TextStyle(fontSize: 12.5, color: _error != null ? tk.danger : tk.textMuted),
               ),
               const SizedBox(height: 16),
@@ -135,6 +135,8 @@ class _LockScreenState extends State<_LockScreen> {
                   ],
                 ),
               ),
+              const SizedBox(height: 22),
+              const PoweredByElvyntra(fontSize: 11),
             ],
           ),
         ),

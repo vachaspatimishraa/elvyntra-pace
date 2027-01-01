@@ -63,7 +63,7 @@ class AppShell extends StatelessWidget {
                         ),
                         child: const Align(
                           alignment: Alignment.centerLeft,
-                          child: ElvyntraPaceFullLogo(height: 18),
+                          child: PaceSidebarBrand(),
                         ),
                       ),
                       ...List.generate(4, (i) {
