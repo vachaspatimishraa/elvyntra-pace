@@ -8,12 +8,29 @@ import 'package:elvyntra_pace/services/import_export.dart';
 import 'package:elvyntra_pace/state/pace_store.dart';
 
 void main() {
-  testWidgets('Opens to Login with offline-first option and zero Elvyntra ID', (tester) async {
+  testWidgets('First-time launch shows 3-page Pace guide then Login with zero Elvyntra ID', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final store = PaceStore();
     await store.init();
 
     await tester.pumpWidget(ElvyntraPaceApp(store: store));
+    await tester.pumpAndSettle();
+
+    // Page 1
+    expect(find.textContaining('What is a Track', findRichText: true), findsOneWidget);
+    expect(find.text('Skip'), findsOneWidget);
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+
+    // Page 2
+    expect(find.text('Full Exam Syllabus'), findsOneWidget);
+    expect(find.textContaining('MBBS Final Year', findRichText: true), findsOneWidget);
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+
+    // Page 3
+    expect(find.text('Daily To-Do & Reminders'), findsOneWidget);
+    await tester.tap(find.text("Let's Go"));
     await tester.pumpAndSettle();
 
     expect(find.text('Welcome to Pace'), findsOneWidget);
@@ -198,7 +215,7 @@ void main() {
   });
 
   testWidgets('Syllabus empty state shows Create First Track and opens Manual/CSV/JSON/Custom', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'pace_onboarding_done': true});
     final store = PaceStore();
     await store.init();
     store.continueOffline();
@@ -225,7 +242,7 @@ void main() {
   });
 
   testWidgets('Settings removes export option and includes Legal pages', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'pace_onboarding_done': true});
     final store = PaceStore();
     await store.init();
     store.continueOffline();
@@ -244,6 +261,7 @@ void main() {
 
   testWidgets('Legacy demo data is purged on init and signup enforces email OTP with show-password toggle', (tester) async {
     SharedPreferences.setMockInitialValues({
+      'pace_onboarding_done': true,
       'pace_tracks': jsonEncode([
         {
           'id': 'trk-exam-prep',
@@ -374,5 +392,62 @@ void main() {
     }
     await tester.pumpAndSettle();
     expect(store.isLocked, false);
+  });
+
+  test('exportSingleTrackJson exports only that track, its rules, and its progress', () {
+    final store = PaceStore();
+    final t1 = PaceTrack(
+      id: 'trk-a',
+      title: 'Track A',
+      description: 'First',
+      stages: const [StageDef(key: 'L', label: 'Learn', shortLabel: 'L')],
+      subjects: [
+        PaceSubject(
+          id: 's1',
+          name: 'Sub 1',
+          units: [
+            PaceUnit(
+              id: 'u1',
+              name: 'Unit 1',
+              topics: [PaceTopic(id: 'tp1', title: 'Topic 1', estMinutes: 30, phase: 1, tags: ['a'])],
+            ),
+          ],
+        ),
+      ],
+    );
+    final t2 = PaceTrack(
+      id: 'trk-b',
+      title: 'Track B',
+      description: 'Second',
+      stages: const [StageDef(key: 'L', label: 'Learn', shortLabel: 'L')],
+      subjects: [
+        PaceSubject(
+          id: 's2',
+          name: 'Sub 2',
+          units: [
+            PaceUnit(
+              id: 'u2',
+              name: 'Unit 2',
+              topics: [PaceTopic(id: 'tp2', title: 'Topic 2', estMinutes: 30, phase: 1, tags: ['b'])],
+            ),
+          ],
+        ),
+      ],
+    );
+    store.addTrack(t1, autoRules: const [
+      PaceSystemRule(id: 'r1', trackId: 'trk-a', name: 'Rule A', phase: 1, tags: ['a'], keywords: []),
+    ]);
+    store.addTrack(t2, autoRules: const [
+      PaceSystemRule(id: 'r2', trackId: 'trk-b', name: 'Rule B', phase: 1, tags: ['b'], keywords: []),
+    ]);
+    store.toggleStage('tp1', 'L');
+    store.toggleStage('tp2', 'L');
+
+    final exported = jsonDecode(store.exportSingleTrackJson(t1)) as Map<String, dynamic>;
+    expect((exported['tracks'] as List).length, 1);
+    expect((exported['tracks'] as List).first['id'], 'trk-a');
+    expect((exported['systemRules'] as List).length, 1);
+    expect((exported['systemRules'] as List).first['id'], 'r1');
+    expect(exported['completedStages'], ['tp1::L']);
   });
 }

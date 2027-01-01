@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import '../services/file_picker_bridge.dart';
 import '../services/import_export.dart';
 import '../state/pace_store.dart';
 import '../theme/pace_theme.dart';
@@ -26,6 +27,7 @@ class _ImportExportSheetBodyState extends State<_ImportExportSheetBody> {
   final _filenameCtrl = TextEditingController(text: 'syllabus.json');
   final _trackNameCtrl = TextEditingController();
   final _contentCtrl = TextEditingController();
+  PickedTextFile? _uploadedFile;
   bool _replaceMode = false;
   ImportPreview? _preview;
   String? _error;
@@ -38,11 +40,25 @@ class _ImportExportSheetBodyState extends State<_ImportExportSheetBody> {
     super.dispose();
   }
 
+  Future<void> _pickFile() async {
+    final picked = await pickTextFile(accept: '.json,.csv,.txt');
+    if (picked == null) return;
+    setState(() {
+      _uploadedFile = picked;
+      _filenameCtrl.text = picked.name;
+      _contentCtrl.clear();
+      _error = null;
+    });
+    _validate();
+  }
+
   void _validate() {
+    final content = _uploadedFile?.content ?? _contentCtrl.text;
+    final filename = _uploadedFile?.name ?? _filenameCtrl.text;
     try {
       final preview = PaceImportExport.parseImport(
-        filename: _filenameCtrl.text,
-        content: _contentCtrl.text,
+        filename: filename,
+        content: content,
         customTrackTitle: _trackNameCtrl.text.trim(),
       );
       setState(() {
@@ -130,7 +146,16 @@ class _ImportExportSheetBodyState extends State<_ImportExportSheetBody> {
           const SizedBox(height: 8),
           const Divider(),
           const SizedBox(height: 12),
-          Text('Import (JSON or CSV only)', style: Theme.of(ctx).textTheme.titleMedium),
+          Text('Import (JSON or CSV file — no size/paste limit)', style: Theme.of(ctx).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ElevatedButton.icon(
+              onPressed: _pickFile,
+              icon: const Icon(Icons.upload_file_outlined, size: 18),
+              label: const Text('Upload JSON / CSV File'),
+            ),
+          ),
           const SizedBox(height: 10),
           Row(
             children: [
@@ -149,22 +174,57 @@ class _ImportExportSheetBodyState extends State<_ImportExportSheetBody> {
                   controller: _trackNameCtrl,
                   decoration: const InputDecoration(
                     labelText: 'Track name (optional)',
-                    hintText: 'e.g. MBA Sem 3',
+                    hintText: 'e.g. MBBS Final Year',
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _contentCtrl,
-            minLines: 5,
-            maxLines: 9,
-            decoration: const InputDecoration(
-              labelText: 'Paste JSON or CSV contents',
-              alignLabelWithHint: true,
+          if (_uploadedFile != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: tk.surface2,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: tk.doneBorder),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.insert_drive_file_outlined, size: 18, color: tk.limeText),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${_uploadedFile!.name} · ${(_uploadedFile!.sizeBytes / 1024).toStringAsFixed(1)} KB',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: tk.text),
+                    ),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => setState(() {
+                      _uploadedFile = null;
+                      _preview = null;
+                      _error = null;
+                    }),
+                    icon: const Icon(Icons.close, size: 17),
+                  ),
+                ],
+              ),
             ),
-          ),
+          ] else ...[
+            const SizedBox(height: 10),
+            TextField(
+              controller: _contentCtrl,
+              minLines: 4,
+              maxLines: 8,
+              decoration: const InputDecoration(
+                labelText: 'Or paste small JSON / CSV contents',
+                alignLabelWithHint: true,
+              ),
+            ),
+          ],
           const SizedBox(height: 10),
           Row(
             children: [

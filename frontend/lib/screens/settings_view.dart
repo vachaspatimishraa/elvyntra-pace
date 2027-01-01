@@ -9,6 +9,7 @@ import '../widgets/pace_widgets.dart';
 import 'admin_screen.dart';
 import 'import_export_sheet.dart';
 import 'legal_screen.dart';
+import 'onboarding_screen.dart';
 
 class SettingsView extends StatelessWidget {
   const SettingsView({super.key, required this.store});
@@ -383,6 +384,17 @@ class SettingsView extends StatelessWidget {
         _GroupLbl('SUPPORT & ABOUT'),
         _SettingsCard(
           children: [
+            _NavRow(
+              icon: Icons.explore_outlined,
+              title: 'App Guide (3-page tour)',
+              subtitle: 'How Tracks, Systems & Reminders work',
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => OnboardingScreen(store: store, isReplay: true),
+                ),
+              ),
+            ),
             _NavRow(
               icon: Icons.help_outline_rounded,
               title: 'Help & FAQs',

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'models/models.dart';
 import 'screens/app_shell.dart';
 import 'screens/auth_screen.dart';
+import 'screens/onboarding_screen.dart';
 import 'state/pace_store.dart';
 import 'theme/pace_theme.dart';
 import 'widgets/pace_branding.dart';
@@ -28,9 +29,11 @@ class ElvyntraPaceApp extends StatelessWidget {
         darkTheme: PaceTheme.dark(),
         home: store.isLocked
             ? _LockScreen(store: store)
-            : (store.authMode == AppAuthMode.unset
-                ? AuthScreen(store: store)
-                : AppShell(store: store)),
+            : (!store.onboardingDone && store.authMode == AppAuthMode.unset
+                ? OnboardingScreen(store: store)
+                : (store.authMode == AppAuthMode.unset
+                    ? AuthScreen(store: store)
+                    : AppShell(store: store))),
       ),
     );
   }

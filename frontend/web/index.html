@@ -141,6 +141,60 @@
           try { navigator.vibrate(0); } catch (_) {}
         }
       };
+
+      // Native browser file picker supporting large JSON / CSV files (no textarea limits!)
+      window.pacePickFile = function (accept) {
+        return new Promise(function (resolve) {
+          const input = document.createElement('input');
+          input.type = 'file';
+          input.accept = accept || '.json,.csv';
+          input.style.display = 'none';
+          let settled = false;
+          function done(val) {
+            if (settled) return;
+            settled = true;
+            if (input.parentNode) input.parentNode.removeChild(input);
+            resolve(val);
+          }
+          input.onchange = function () {
+            const file = input.files && input.files[0];
+            if (!file) { done(null); return; }
+            const reader = new FileReader();
+            reader.onload = function () {
+              done(JSON.stringify({
+                name: file.name,
+                size: file.size,
+                content: String(reader.result || '')
+              }));
+            };
+            reader.onerror = function () { done(null); };
+            reader.readAsText(file, 'UTF-8');
+          };
+          input.oncancel = function () { done(null); };
+          document.body.appendChild(input);
+          input.click();
+        });
+      };
+
+      // Native browser file download for track-by-track JSON / CSV export
+      window.paceDownloadFile = function (filename, content, mimeType) {
+        try {
+          const blob = new Blob([content], { type: (mimeType || 'application/json') + ';charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(function () {
+            if (a.parentNode) a.parentNode.removeChild(a);
+            URL.revokeObjectURL(url);
+          }, 1500);
+          return true;
+        } catch (_) {
+          return false;
+        }
+      };
     })();
   </script>
   <script src="flutter_bootstrap.js" async></script>

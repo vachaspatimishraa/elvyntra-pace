@@ -23,6 +23,9 @@ class PaceStore extends ChangeNotifier {
   int activeTab = 0;
   String searchQuery = '';
 
+  // First-time onboarding guide flag
+  bool onboardingDone = false;
+
   // App Lock
   bool appLockEnabled = false;
   bool biometricEnabled = false;
@@ -136,6 +139,7 @@ class PaceStore extends ChangeNotifier {
       notifications = NotificationSettings.fromJsonString(notifRaw);
     }
 
+    onboardingDone = _prefs!.getBool('pace_onboarding_done') ?? false;
     appLockEnabled = _prefs!.getBool('pace_lock_enabled') ?? false;
     biometricEnabled = _prefs!.getBool('pace_bio_enabled') ?? false;
     lockPin = _prefs!.getString('pace_lock_pin');
@@ -327,11 +331,18 @@ class PaceStore extends ChangeNotifier {
       await p.setString('pace_active_track', activeTrackId);
       await p.setString('pace_system_rules', jsonEncode(systemRules.map((r) => r.toJson()).toList()));
       await p.setString('pace_notifications', notifications.toJsonString());
+      await p.setBool('pace_onboarding_done', onboardingDone);
       await p.setBool('pace_lock_enabled', appLockEnabled);
       await p.setBool('pace_bio_enabled', biometricEnabled);
       if (lockPin != null) await p.setString('pace_lock_pin', lockPin!);
     }
     if (syncCloud) _scheduleCloudSync();
+  }
+
+  void completeOnboarding() {
+    onboardingDone = true;
+    _persist(syncCloud: false);
+    notifyListeners();
   }
 
   void setTab(int index) {
@@ -1044,9 +1055,28 @@ class PaceStore extends ChangeNotifier {
     return total == 0 ? 0 : (done / total) * 100;
   }
 
+  /// Exports a single track (subjects, units, topics, custom stages, matching systems, and progress).
+  String exportSingleTrackJson(PaceTrack track) {
+    final topicIds = track.subjects
+        .expand((s) => s.units.expand((u) => u.topics.map((t) => t.id)))
+        .toSet();
+    final trackRules = systemRules.where((r) => r.trackId == track.id).toList();
+    final trackStages = completedStages
+        .where((k) => topicIds.contains(k.split('::').first))
+        .toList();
+    return jsonEncode({
+      'schemaVersion': 2,
+      'app': 'Pace',
+      'exportedAt': DateTime.now().toIso8601String(),
+      'tracks': [track.toJson()],
+      'systemRules': trackRules.map((r) => r.toJson()).toList(),
+      'completedStages': trackStages,
+    });
+  }
+
   String exportBackupJson() => jsonEncode({
         'schemaVersion': 2,
-        'app': 'Elvyntra Pace',
+        'app': 'Pace',
         'exportedAt': DateTime.now().toIso8601String(),
         'tracks': tracks.map((t) => t.toJson()).toList(),
         'systemRules': systemRules.map((r) => r.toJson()).toList(),

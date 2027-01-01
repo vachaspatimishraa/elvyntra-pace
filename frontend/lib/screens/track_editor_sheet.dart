@@ -1,10 +1,15 @@
-import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../models/models.dart';
+import '../services/file_picker_bridge.dart';
 import '../services/import_export.dart';
 import '../state/pace_store.dart';
 import '../theme/pace_theme.dart';
+
+String _safeFileSlug(String raw) {
+  final s = raw.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-').replaceAll(RegExp(r'^-+|-+$'), '');
+  return s.isEmpty ? 'pace-track' : s;
+}
 
 enum _TrackSourceMode { manual, csv, json }
 
@@ -244,6 +249,7 @@ class _NewTrackSheetState extends State<_NewTrackSheet> {
   final _titleCtrl = TextEditingController();
   final _descCtrl = TextEditingController();
   final _importCtrl = TextEditingController();
+  PickedTextFile? _uploadedFile;
   String _preset = 'VRQ';
   _TrackSourceMode _mode = _TrackSourceMode.manual;
   final List<_DraftSubject> _draftSubjects = [_DraftSubject()];
@@ -277,6 +283,18 @@ class _NewTrackSheetState extends State<_NewTrackSheet> {
     }
   }
 
+  Future<void> _pickFile() async {
+    final accept = _mode == _TrackSourceMode.csv ? '.csv,.txt' : '.json,.txt';
+    final picked = await pickTextFile(accept: accept);
+    if (picked == null) return;
+    setState(() {
+      _uploadedFile = picked;
+      _importCtrl.clear();
+      _error = null;
+    });
+    _runImportPreview();
+  }
+
   bool _runImportPreview() {
     final stages = _stagesForPreset(_preset, customStages: _customStages);
     if (stages.isEmpty) {
@@ -286,11 +304,12 @@ class _NewTrackSheetState extends State<_NewTrackSheet> {
       });
       return false;
     }
-    final ext = _mode == _TrackSourceMode.csv ? 'syllabus.csv' : 'syllabus.json';
+    final content = _uploadedFile?.content ?? _importCtrl.text;
+    final ext = _uploadedFile?.name ?? (_mode == _TrackSourceMode.csv ? 'syllabus.csv' : 'syllabus.json');
     try {
       final preview = PaceImportExport.parseImport(
         filename: ext,
-        content: _importCtrl.text,
+        content: content,
         customTrackTitle: _titleCtrl.text.trim(),
         customTrackDescription: _descCtrl.text.trim(),
         customStages: stages,
@@ -687,13 +706,19 @@ class _NewTrackSheetState extends State<_NewTrackSheet> {
           ] else ...[
             if (_mode == _TrackSourceMode.csv) ...[
               Text(
-                'Columns: subject,unit,topic,minutes,tags,examDate (also accepts Group,Unit,Topic,Minutes,Tags).',
+                'Upload a .csv file (great for large syllabi) or paste rows. Columns: subject,unit,topic,minutes,tags,examDate.',
                 style: Theme.of(ctx).textTheme.bodySmall,
               ),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
+                runSpacing: 8,
                 children: [
+                  ElevatedButton.icon(
+                    onPressed: _pickFile,
+                    icon: const Icon(Icons.upload_file_outlined, size: 17),
+                    label: const Text('Upload CSV File'),
+                  ),
                   OutlinedButton.icon(
                     onPressed: _copyCsvTemplate,
                     icon: const Icon(Icons.copy, size: 16),
@@ -701,7 +726,10 @@ class _NewTrackSheetState extends State<_NewTrackSheet> {
                   ),
                   TextButton(
                     onPressed: () {
-                      setState(() => _importCtrl.text = PaceImportExport.syllabusCsvTemplate);
+                      setState(() {
+                        _uploadedFile = null;
+                        _importCtrl.text = PaceImportExport.syllabusCsvTemplate;
+                      });
                       _clearPreview();
                     },
                     child: const Text('Load Example'),
@@ -710,21 +738,66 @@ class _NewTrackSheetState extends State<_NewTrackSheet> {
               ),
             ] else ...[
               Text(
-                'Paste Flat Syllabus JSON ([{Group, Unit, Topic, Minutes, Tags}]), Nested University JSON ({subjects: [...]}), or Pace Backup JSON.',
+                'Upload a .json file (recommended for large syllabi like 1,000+ topic MBBS JSON) or paste smaller JSON below. Accepts any syllabus shape.',
                 style: Theme.of(ctx).textTheme.bodySmall,
               ),
-            ],
-            const SizedBox(height: 8),
-            TextField(
-              controller: _importCtrl,
-              minLines: 6,
-              maxLines: 12,
-              onChanged: (_) => _clearPreview(),
-              decoration: InputDecoration(
-                labelText: _mode == _TrackSourceMode.csv ? 'Paste CSV syllabus' : 'Paste JSON syllabus',
-                alignLabelWithHint: true,
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: ElevatedButton.icon(
+                  onPressed: _pickFile,
+                  icon: const Icon(Icons.upload_file_outlined, size: 17),
+                  label: const Text('Upload JSON File'),
+                ),
               ),
-            ),
+            ],
+            if (_uploadedFile != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(
+                  color: tk.surface2,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: tk.doneBorder),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.insert_drive_file_outlined, size: 18, color: tk.limeText),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${_uploadedFile!.name} · ${(_uploadedFile!.sizeBytes / 1024).toStringAsFixed(1)} KB',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: tk.text),
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'Remove file',
+                      onPressed: () => setState(() {
+                        _uploadedFile = null;
+                        _preview = null;
+                        _error = null;
+                      }),
+                      icon: const Icon(Icons.close, size: 17),
+                    ),
+                  ],
+                ),
+              ),
+            ] else ...[
+              const SizedBox(height: 8),
+              TextField(
+                controller: _importCtrl,
+                minLines: 4,
+                maxLines: 8,
+                onChanged: (_) => _clearPreview(),
+                decoration: InputDecoration(
+                  labelText: _mode == _TrackSourceMode.csv ? 'Or paste CSV syllabus' : 'Or paste JSON syllabus',
+                  alignLabelWithHint: true,
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             Align(
               alignment: Alignment.centerRight,
@@ -803,6 +876,7 @@ class _EditTrackSheetState extends State<_EditTrackSheet> {
   late final TextEditingController _titleCtrl;
   late final TextEditingController _descCtrl;
   final _importCtrl = TextEditingController();
+  PickedTextFile? _uploadedFile;
   late String _preset;
   late final List<_DraftStage> _customStages;
   bool _showImport = false;
@@ -864,11 +938,39 @@ class _EditTrackSheetState extends State<_EditTrackSheet> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Updated track "$title".')));
   }
 
+  Future<void> _downloadTrack(String filename, String content, String mimeType) async {
+    final ok = downloadTextFile(filename: filename, content: content, mimeType: mimeType);
+    if (!ok) {
+      await Clipboard.setData(ClipboardData(text: content));
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok ? 'Downloaded $filename' : '$filename copied to clipboard (${content.length} chars).',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickUpdateFile() async {
+    final picked = await pickTextFile(accept: _isCsv ? '.csv,.txt' : '.json,.txt');
+    if (picked == null) return;
+    setState(() {
+      _uploadedFile = picked;
+      _importCtrl.clear();
+      _error = null;
+    });
+    _runPreview();
+  }
+
   bool _runPreview() {
+    final content = _uploadedFile?.content ?? _importCtrl.text;
+    final filename = _uploadedFile?.name ?? (_isCsv ? 'update.csv' : 'update.json');
     try {
       final preview = PaceImportExport.parseImport(
-        filename: _isCsv ? 'update.csv' : 'update.json',
-        content: _importCtrl.text,
+        filename: filename,
+        content: content,
         customTrackTitle: widget.track.title,
       );
       if (preview.tracks.isEmpty) {
@@ -1003,24 +1105,42 @@ class _EditTrackSheetState extends State<_EditTrackSheet> {
                 onChanged: () => setState(() => _error = null),
               ),
             const SizedBox(height: 16),
-            Text('Export this track (to bulk edit & re-import)', style: Theme.of(ctx).textTheme.bodySmall),
+            Text('Export this track (subjects, progress & systems)', style: Theme.of(ctx).textTheme.bodySmall),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
-                OutlinedButton.icon(
-                  onPressed: () => _copy('Track CSV', PaceImportExport.exportTrackCsv(widget.track)),
-                  icon: const Icon(Icons.table_chart_outlined, size: 17),
-                  label: const Text('Copy as CSV'),
+                ElevatedButton.icon(
+                  onPressed: () => _downloadTrack(
+                    '${_safeFileSlug(widget.track.title)}.json',
+                    widget.store.exportSingleTrackJson(widget.track),
+                    'application/json',
+                  ),
+                  icon: const Icon(Icons.download_outlined, size: 17),
+                  label: const Text('Download JSON'),
+                ),
+                ElevatedButton.icon(
+                  onPressed: () => _downloadTrack(
+                    '${_safeFileSlug(widget.track.title)}.csv',
+                    PaceImportExport.exportTrackCsv(widget.track),
+                    'text/csv',
+                  ),
+                  icon: const Icon(Icons.download_outlined, size: 17),
+                  label: const Text('Download CSV'),
                 ),
                 OutlinedButton.icon(
                   onPressed: () => _copy(
                     'Track JSON',
-                    jsonEncode({'schemaVersion': 2, 'tracks': [widget.track.toJson()]}),
+                    widget.store.exportSingleTrackJson(widget.track),
                   ),
-                  icon: const Icon(Icons.data_object_outlined, size: 17),
-                  label: const Text('Copy as JSON'),
+                  icon: const Icon(Icons.copy, size: 16),
+                  label: const Text('Copy JSON'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _copy('Track CSV', PaceImportExport.exportTrackCsv(widget.track)),
+                  icon: const Icon(Icons.copy, size: 16),
+                  label: const Text('Copy CSV'),
                 ),
               ],
             ),
@@ -1082,20 +1202,64 @@ class _EditTrackSheetState extends State<_EditTrackSheet> {
                 ),
               ),
             ],
-            const SizedBox(height: 6),
-            TextField(
-              controller: _importCtrl,
-              minLines: 6,
-              maxLines: 12,
-              onChanged: (_) => setState(() {
-                _preview = null;
-                _error = null;
-              }),
-              decoration: InputDecoration(
-                labelText: _isCsv ? 'Paste CSV syllabus rows' : 'Paste JSON syllabus',
-                alignLabelWithHint: true,
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: ElevatedButton.icon(
+                onPressed: _pickUpdateFile,
+                icon: const Icon(Icons.upload_file_outlined, size: 17),
+                label: Text(_isCsv ? 'Upload CSV File' : 'Upload JSON File'),
               ),
             ),
+            if (_uploadedFile != null) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(
+                  color: tk.surface2,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: tk.doneBorder),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.insert_drive_file_outlined, size: 18, color: tk.limeText),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${_uploadedFile!.name} · ${(_uploadedFile!.sizeBytes / 1024).toStringAsFixed(1)} KB',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: tk.text),
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => setState(() {
+                        _uploadedFile = null;
+                        _preview = null;
+                        _error = null;
+                      }),
+                      icon: const Icon(Icons.close, size: 17),
+                    ),
+                  ],
+                ),
+              ),
+            ] else ...[
+              const SizedBox(height: 6),
+              TextField(
+                controller: _importCtrl,
+                minLines: 4,
+                maxLines: 8,
+                onChanged: (_) => setState(() {
+                  _preview = null;
+                  _error = null;
+                }),
+                decoration: InputDecoration(
+                  labelText: _isCsv ? 'Or paste CSV syllabus rows' : 'Or paste JSON syllabus',
+                  alignLabelWithHint: true,
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             Align(
               alignment: Alignment.centerRight,
