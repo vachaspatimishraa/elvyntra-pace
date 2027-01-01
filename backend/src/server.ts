@@ -239,7 +239,8 @@ export async function buildServer(options?: { store?: IPaceStore }) {
     name: z.string().trim().min(2).max(80),
     email: z.string().trim().email().max(120),
     phone: z.string().trim().min(7).max(20).optional().nullable(),
-    password: z.string().min(8).max(128),
+    password: z.string().min(8, 'Password must be at least 8 characters.').max(128),
+    otp: z.string().regex(/^\d{6}$/, 'Enter the 6-digit email verification code.'),
     avatarUrl: z.string().url().optional().nullable(),
   });
 
@@ -252,6 +253,19 @@ export async function buildServer(options?: { store?: IPaceStore }) {
     if (await store.getUserByEmail(email)) {
       return reply.code(409).send({ error: 'An account with this email already exists. Please sign in.' });
     }
+    const challenge = await store.findActiveOtp(email, 'SIGNUP');
+    if (!challenge || challenge.expiresAt < Date.now()) {
+      return reply.code(400).send({ error: 'Verification code expired or missing. Tap Send OTP first.' });
+    }
+    if (challenge.attempts >= 5) {
+      return reply.code(429).send({ error: 'Too many invalid attempts. Request a new code.' });
+    }
+    await store.incrementOtpAttempts(challenge.id);
+    if (!(await verifySecret(challenge.codeHash, parsed.data.otp))) {
+      return reply.code(400).send({ error: 'Incorrect 6-digit verification code.' });
+    }
+    await store.consumeOtp(challenge.id);
+
     const now = new Date().toISOString();
     const user = await store.createUser({
       id: randomUUID(),
@@ -262,7 +276,7 @@ export async function buildServer(options?: { store?: IPaceStore }) {
       phone: parsed.data.phone ?? null,
       avatarUrl: parsed.data.avatarUrl ?? null,
       role: 'USER',
-      emailVerifiedAt: null,
+      emailVerifiedAt: now,
       phoneVerifiedAt: null,
       createdAt: now,
     });
@@ -376,14 +390,17 @@ export async function buildServer(options?: { store?: IPaceStore }) {
     const parsed = z
       .object({
         target: z.string().trim().min(5).max(120),
-        purpose: z.enum(['RESET_PW', 'CHANGE_EMAIL', 'CHANGE_PHONE']),
+        purpose: z.enum(['SIGNUP', 'RESET_PW', 'CHANGE_EMAIL', 'CHANGE_PHONE']),
       })
       .safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'Enter a valid email or phone number.' });
 
     const target = parsed.data.target.toLowerCase();
-    const code = generateOtp6();
     const existing = await store.getUserByEmail(target);
+    if (parsed.data.purpose === 'SIGNUP' && existing) {
+      return reply.code(409).send({ error: 'An account with this email already exists. Please sign in.' });
+    }
+    const code = generateOtp6();
     await store.createOtp({
       id: randomUUID(),
       userId: existing?.id ?? null,
@@ -397,7 +414,7 @@ export async function buildServer(options?: { store?: IPaceStore }) {
     if (!isProd) store.setDevOtp(`${parsed.data.purpose}:${target}`, code);
 
     let via = 'dev-log';
-    if (parsed.data.purpose === 'RESET_PW' || parsed.data.purpose === 'CHANGE_EMAIL') {
+    if (parsed.data.purpose === 'SIGNUP' || parsed.data.purpose === 'RESET_PW' || parsed.data.purpose === 'CHANGE_EMAIL') {
       try {
         const result = await sendOtpEmail(target, code, parsed.data.purpose);
         via = result.via;

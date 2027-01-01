@@ -83,18 +83,21 @@ export async function sendEmail(input: SendEmailInput): Promise<{ sent: boolean;
   return { sent: true, via: 'dev-log' };
 }
 
-export async function sendOtpEmail(to: string, code: string, purpose: 'RESET_PW' | 'CHANGE_EMAIL' | 'CHANGE_PHONE') {
+export async function sendOtpEmail(to: string, code: string, purpose: 'SIGNUP' | 'RESET_PW' | 'CHANGE_EMAIL' | 'CHANGE_PHONE') {
   const title =
-    purpose === 'RESET_PW'
-      ? 'Reset your Elvyntra Pace password'
-      : purpose === 'CHANGE_EMAIL'
-        ? 'Confirm your new Elvyntra Pace email'
-        : 'Verify your Elvyntra Pace code';
+    purpose === 'SIGNUP'
+      ? 'Verify your Pace account email'
+      : purpose === 'RESET_PW'
+        ? 'Reset your Pace password'
+        : purpose === 'CHANGE_EMAIL'
+          ? 'Confirm your new Pace email'
+          : 'Verify your Pace code';
 
-  const text = `${title}\n\nYour 6-digit verification code is: ${code}\nIt expires in 10 minutes.\n\nIf you did not request this, ignore this email.`;
+  const text = `${title}\n\nYour 6-digit verification code is: ${code}\nIt expires in 10 minutes.\n\nIf you did not request this, ignore this email.\n\n— Pace (powered by elvyntra)`;
   const html = `
     <div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:460px;margin:0 auto;padding:24px;background:#F8FAFC;color:#111827;border-radius:12px;">
-      <div style="font-size:18px;font-weight:700;margin-bottom:8px;">elvyntra <span style="color:#65A30D;">|</span> pace.</div>
+      <div style="font-size:20px;font-weight:800;margin-bottom:2px;">pace<span style="color:#65A30D;">.</span></div>
+      <div style="font-size:11px;font-weight:600;color:#64748B;margin-bottom:14px;">powered by elvyntra</div>
       <h2 style="font-size:17px;margin:0 0 10px;">${title}</h2>
       <p style="font-size:14px;color:#475569;margin:0 0 18px;">Use this 6-digit verification code within 10 minutes:</p>
       <div style="font-size:28px;font-weight:800;letter-spacing:6px;padding:14px 18px;background:#FFFFFF;border:1.5px solid #A3E635;border-radius:10px;text-align:center;color:#111827;">${code}</div>

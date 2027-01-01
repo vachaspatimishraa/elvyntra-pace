@@ -18,12 +18,15 @@ class _AuthScreenState extends State<AuthScreen> {
   bool _isSignup = false;
   bool _hidePw = true;
   bool _busy = false;
+  bool _signupOtpSent = false;
+  String? _status;
   String? _error;
 
   final _nameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
+  final _signupOtpCtrl = TextEditingController();
 
   @override
   void dispose() {
@@ -31,6 +34,7 @@ class _AuthScreenState extends State<AuthScreen> {
     _emailCtrl.dispose();
     _phoneCtrl.dispose();
     _passwordCtrl.dispose();
+    _signupOtpCtrl.dispose();
     super.dispose();
   }
 
@@ -46,6 +50,41 @@ class _AuthScreenState extends State<AuthScreen> {
     return s.clamp(0, 1);
   }
 
+  Future<void> _sendSignupOtp() async {
+    final email = _emailCtrl.text.trim();
+    final pass = _passwordCtrl.text;
+    if (_nameCtrl.text.trim().length < 2) {
+      setState(() => _error = 'Enter your full name to create an account.');
+      return;
+    }
+    if (!email.contains('@') || !email.contains('.')) {
+      setState(() => _error = 'Enter a valid email address.');
+      return;
+    }
+    if (pass.length < 8) {
+      setState(() => _error = 'Password must be at least 8 characters.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+      _status = null;
+    });
+    try {
+      final devOtp = await widget.store.requestOtp(target: email, purpose: 'SIGNUP');
+      setState(() {
+        _signupOtpSent = true;
+        _status = devOtp != null
+            ? 'OTP sent to $email (dev code: $devOtp)'
+            : '6-digit verification code sent to $email. Check your inbox or spam folder.';
+      });
+    } catch (e) {
+      setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _submit() async {
     final email = _emailCtrl.text.trim();
     final pass = _passwordCtrl.text;
@@ -53,12 +92,26 @@ class _AuthScreenState extends State<AuthScreen> {
       setState(() => _error = 'Enter a valid email address.');
       return;
     }
-    if (pass.length < 6) {
+    if (_isSignup) {
+      if (!_signupOtpSent) {
+        await _sendSignupOtp();
+        return;
+      }
+      if (_nameCtrl.text.trim().length < 2) {
+        setState(() => _error = 'Enter your full name to create an account.');
+        return;
+      }
+      if (pass.length < 8) {
+        setState(() => _error = 'Password must be at least 8 characters.');
+        return;
+      }
+      final otp = _signupOtpCtrl.text.trim();
+      if (!RegExp(r'^\d{6}$').hasMatch(otp)) {
+        setState(() => _error = 'Enter the 6-digit verification code sent to your email.');
+        return;
+      }
+    } else if (pass.length < 6) {
       setState(() => _error = 'Enter your password (at least 6 characters).');
-      return;
-    }
-    if (_isSignup && _nameCtrl.text.trim().length < 2) {
-      setState(() => _error = 'Enter your full name to create an account.');
       return;
     }
 
@@ -73,6 +126,7 @@ class _AuthScreenState extends State<AuthScreen> {
           email: email,
           phone: _phoneCtrl.text,
           password: pass,
+          otp: _signupOtpCtrl.text.trim(),
         );
       } else {
         await widget.store.signInWithEmail(email, pass);
@@ -91,6 +145,7 @@ class _AuthScreenState extends State<AuthScreen> {
     String? statusMsg;
     String? errMsg;
     bool sent = false;
+    bool hideResetPw = true;
 
     showDialog<void>(
       context: context,
@@ -118,8 +173,15 @@ class _AuthScreenState extends State<AuthScreen> {
                   const SizedBox(height: 6),
                   TextField(
                     controller: passCtrl,
-                    obscureText: true,
-                    decoration: const InputDecoration(labelText: 'New password (8+ chars)'),
+                    obscureText: hideResetPw,
+                    decoration: InputDecoration(
+                      labelText: 'New password (8+ chars)',
+                      suffixIcon: IconButton(
+                        tooltip: hideResetPw ? 'Show password' : 'Hide password',
+                        icon: Icon(hideResetPw ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 18),
+                        onPressed: () => setModalState(() => hideResetPw = !hideResetPw),
+                      ),
+                    ),
                   ),
                 ],
                 if (statusMsg != null) ...[
@@ -258,7 +320,7 @@ class _AuthScreenState extends State<AuthScreen> {
                       const SizedBox(height: 4),
                       TextField(
                         controller: _nameCtrl,
-                        decoration: const InputDecoration(hintText: 'e.g. Priya Verma'),
+                        decoration: const InputDecoration(hintText: 'Your full name'),
                         textInputAction: TextInputAction.next,
                       ),
                       const SizedBox(height: 10),
@@ -268,6 +330,15 @@ class _AuthScreenState extends State<AuthScreen> {
                     TextField(
                       controller: _emailCtrl,
                       keyboardType: TextInputType.emailAddress,
+                      onChanged: (_) {
+                        if (_signupOtpSent) {
+                          setState(() {
+                            _signupOtpSent = false;
+                            _signupOtpCtrl.clear();
+                            _status = null;
+                          });
+                        }
+                      },
                       decoration: const InputDecoration(hintText: 'you@example.com'),
                       textInputAction: TextInputAction.next,
                     ),
@@ -305,8 +376,9 @@ class _AuthScreenState extends State<AuthScreen> {
                         if (_isSignup) setState(() {});
                       },
                       decoration: InputDecoration(
-                        hintText: 'Enter password',
+                        hintText: _isSignup ? 'Create password (8+ chars)' : 'Enter password',
                         suffixIcon: IconButton(
+                          tooltip: _hidePw ? 'Show password' : 'Hide password',
                           icon: Icon(_hidePw ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 18),
                           onPressed: () => setState(() => _hidePw = !_hidePw),
                         ),
@@ -325,6 +397,45 @@ class _AuthScreenState extends State<AuthScreen> {
                         ),
                       ),
                     ],
+                    if (_isSignup && _signupOtpSent) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('Email verification OTP', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: tk.textSoft)),
+                          InkWell(
+                            onTap: _busy ? null : _sendSignupOtp,
+                            child: Text(
+                              'Resend OTP',
+                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: tk.limeText),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      TextField(
+                        controller: _signupOtpCtrl,
+                        keyboardType: TextInputType.number,
+                        maxLength: 6,
+                        decoration: const InputDecoration(
+                          hintText: 'Enter 6-digit OTP',
+                          counterText: '',
+                        ),
+                        onSubmitted: (_) => _submit(),
+                      ),
+                    ],
+                    if (_status != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: tk.limeTint,
+                          borderRadius: BorderRadius.circular(9),
+                          border: Border.all(color: tk.doneBorder),
+                        ),
+                        child: Text(_status!, style: TextStyle(color: tk.limeText, fontSize: 12, fontWeight: FontWeight.w500)),
+                      ),
+                    ],
                     if (_error != null) ...[
                       const SizedBox(height: 10),
                       Container(
@@ -337,7 +448,11 @@ class _AuthScreenState extends State<AuthScreen> {
                     ElevatedButton(
                       onPressed: _busy ? null : _submit,
                       child: Text(
-                        _busy ? 'Please wait...' : (_isSignup ? 'Create Account' : 'Sign In'),
+                        _busy
+                            ? 'Please wait...'
+                            : (_isSignup
+                                ? (_signupOtpSent ? 'Verify & Create Account' : 'Send Verification OTP')
+                                : 'Sign In'),
                         maxLines: 1,
                         softWrap: false,
                       ),
@@ -419,6 +534,9 @@ class _AuthScreenState extends State<AuthScreen> {
                       child: InkWell(
                         onTap: () => setState(() {
                           _isSignup = !_isSignup;
+                          _signupOtpSent = false;
+                          _signupOtpCtrl.clear();
+                          _status = null;
                           _error = null;
                         }),
                         child: RichText(

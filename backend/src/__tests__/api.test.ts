@@ -28,8 +28,9 @@ describe('Elvyntra Pace API (M1–M5 Core)', () => {
     expect(metrics.body).toContain('pace_http_request_duration_seconds');
   });
 
-  it('registers & logs in via email-only auth (zero Elvyntra ID field)', async () => {
-    const reg = await server.app.inject({
+  it('registers & logs in via email-only auth with required SIGNUP OTP (zero Elvyntra ID field)', async () => {
+    // Rejects signup without OTP
+    const blocked = await server.app.inject({
       method: 'POST',
       url: '/v1/auth/register',
       payload: {
@@ -38,9 +39,32 @@ describe('Elvyntra Pace API (M1–M5 Core)', () => {
         password: 'StrongPassword@1',
       },
     });
+    expect(blocked.statusCode).toBe(400);
+
+    // Request SIGNUP OTP first
+    const otpReq = await server.app.inject({
+      method: 'POST',
+      url: '/v1/auth/otp/request',
+      payload: { target: 'priya@example.com', purpose: 'SIGNUP' },
+    });
+    expect(otpReq.statusCode).toBe(200);
+    const signupOtp = otpReq.json().devOtp;
+    expect(signupOtp).toMatch(/^\d{6}$/);
+
+    const reg = await server.app.inject({
+      method: 'POST',
+      url: '/v1/auth/register',
+      payload: {
+        name: 'Priya Verma',
+        email: 'priya@example.com',
+        password: 'StrongPassword@1',
+        otp: signupOtp,
+      },
+    });
     expect(reg.statusCode).toBe(201);
     const body = reg.json();
     expect(body.user.email).toBe('priya@example.com');
+    expect(body.user.emailVerified).toBe(true);
     expect(body.user.role).toBe('USER');
     expect(body.user.elvyntraId).toBeUndefined();
     userToken = body.accessToken;

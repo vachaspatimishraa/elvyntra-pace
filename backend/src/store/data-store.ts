@@ -19,7 +19,7 @@ export interface StoredOtp {
   id: string;
   userId: string | null;
   target: string;
-  purpose: 'RESET_PW' | 'CHANGE_EMAIL' | 'CHANGE_PHONE';
+  purpose: 'SIGNUP' | 'RESET_PW' | 'CHANGE_EMAIL' | 'CHANGE_PHONE';
   codeHash: string;
   attempts: number;
   expiresAt: number;

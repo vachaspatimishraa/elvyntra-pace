@@ -26,6 +26,7 @@ enum Priority {
 }
 
 enum OtpPurpose {
+  SIGNUP
   RESET_PW
   CHANGE_EMAIL
   CHANGE_PHONE

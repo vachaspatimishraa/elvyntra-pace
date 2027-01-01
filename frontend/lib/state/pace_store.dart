@@ -93,32 +93,42 @@ class PaceStore extends ChangeNotifier {
     final todosRaw = _prefs!.getString('pace_todos');
     if (todosRaw != null) {
       final list = jsonDecode(todosRaw) as List<dynamic>;
-      todos = list.map((e) => PaceTodo.fromJson(e as Map<String, dynamic>)).toList();
+      todos = list
+          .map((e) => PaceTodo.fromJson(e as Map<String, dynamic>))
+          .where((t) => !_legacyDemoTodoIds.contains(t.id))
+          .toList();
     }
 
     final stagesRaw = _prefs!.getStringList('pace_stages');
     if (stagesRaw != null) {
       completedStages
         ..clear()
-        ..addAll(stagesRaw);
+        ..addAll(stagesRaw.where((k) => !_legacyDemoTopicIds.contains(k.split('::').first)));
     }
 
     final tracksRaw = _prefs!.getString('pace_tracks');
     if (tracksRaw != null) {
       final list = jsonDecode(tracksRaw) as List<dynamic>;
-      final loaded = list.map((e) => PaceTrack.fromJson(e as Map<String, dynamic>)).toList();
-      if (loaded.isNotEmpty) tracks = loaded;
+      tracks = list
+          .map((e) => PaceTrack.fromJson(e as Map<String, dynamic>))
+          .where((tr) => !_legacyDemoTrackIds.contains(tr.id))
+          .toList();
     }
 
     final savedActiveTrack = _prefs!.getString('pace_active_track');
     if (savedActiveTrack != null && tracks.any((t) => t.id == savedActiveTrack)) {
       activeTrackId = savedActiveTrack;
+    } else {
+      activeTrackId = tracks.isEmpty ? '' : tracks.first.id;
     }
 
     final rulesRaw = _prefs!.getString('pace_system_rules');
     if (rulesRaw != null) {
       final list = jsonDecode(rulesRaw) as List<dynamic>;
-      systemRules = list.map((e) => PaceSystemRule.fromJson(e as Map<String, dynamic>)).toList();
+      systemRules = list
+          .map((e) => PaceSystemRule.fromJson(e as Map<String, dynamic>))
+          .where((r) => !_legacyDemoRuleIds.contains(r.id) && !_legacyDemoTrackIds.contains(r.trackId))
+          .toList();
     }
 
     final notifRaw = _prefs!.getString('pace_notifications');
@@ -137,37 +147,49 @@ class PaceStore extends ChangeNotifier {
     }
   }
 
+  static const _legacyDemoTrackIds = {'trk-exam-prep', 'trk-reading'};
+  static const _legacyDemoTopicIds = {'top-ecg-1', 'top-ecg-2', 'top-neuro-1', 'top-neuro-2', 'top-book-1'};
+  static const _legacyDemoRuleIds = {'sys-cardio', 'sys-neuro'};
+  static const _legacyDemoTodoIds = {'todo-seed-1', 'todo-seed-2'};
+
+  void _clearWorkspaceData() {
+    tracks = [];
+    activeTrackId = '';
+    systemRules = [];
+    completedStages.clear();
+    todos = [];
+    lastSyncedAt = null;
+    _lastDeleted = null;
+  }
+
   Future<void> pullCloudSnapshot() async {
     if (authMode != AppAuthMode.signedIn || accessToken == null || accessToken!.isEmpty) return;
     try {
       final res = await api.get('/v1/sync/snapshot');
       final rawTracks = res['tracks'] as List<dynamic>? ?? const [];
-      if (rawTracks.isEmpty) {
-        await pushCloudSnapshot();
-        return;
-      }
+      final rawRules = res['systemRules'] as List<dynamic>? ?? const [];
+      final rawStages = res['completedStages'] as List<dynamic>? ?? const [];
+      final rawTodos = res['todos'] as List<dynamic>? ?? const [];
+
       final loadedTracks = rawTracks
           .whereType<Map<String, dynamic>>()
           .map(PaceTrack.fromJson)
           .toList();
-      if (loadedTracks.isEmpty) {
-        await pushCloudSnapshot();
-        return;
-      }
-      final loadedRules = (res['systemRules'] as List<dynamic>? ?? const [])
+      final loadedRules = rawRules
           .whereType<Map<String, dynamic>>()
           .map(PaceSystemRule.fromJson)
           .toList();
-      final loadedStages = (res['completedStages'] as List<dynamic>? ?? const [])
-          .whereType<String>()
-          .toSet();
-      final loadedTodos = (res['todos'] as List<dynamic>? ?? const [])
+      final loadedStages = rawStages.whereType<String>().toSet();
+      final loadedTodos = rawTodos
           .whereType<Map<String, dynamic>>()
           .map(PaceTodo.fromJson)
           .toList();
 
+      // Always mirror the signed-in user's cloud state cleanly (never upload stale local/demo data).
       tracks = loadedTracks;
-      if (!tracks.any((t) => t.id == activeTrackId)) activeTrackId = tracks.first.id;
+      activeTrackId = tracks.isEmpty
+          ? ''
+          : (tracks.any((t) => t.id == activeTrackId) ? activeTrackId : tracks.first.id);
       systemRules = loadedRules;
       completedStages
         ..clear()
@@ -176,11 +198,11 @@ class PaceStore extends ChangeNotifier {
       lastSyncedAt = DateTime.now();
 
       _suppressSync = true;
-      await _persist();
+      await _persist(syncCloud: false);
       _suppressSync = false;
       notifyListeners();
     } catch (_) {
-      // Keep local offline cache silently if cloud is unreachable or sleeping.
+      // Keep local state silently if cloud is unreachable or sleeping.
     }
   }
 
@@ -272,13 +294,14 @@ class PaceStore extends ChangeNotifier {
       'email': email.trim(),
       'password': password,
     });
+    _clearWorkspaceData();
     accessToken = res['accessToken'] as String;
     api.accessToken = accessToken;
     currentUser = PaceUser.fromJson(res['user'] as Map<String, dynamic>);
     authMode = AppAuthMode.signedIn;
     await _persist(syncCloud: false);
     notifyListeners();
-    unawaited(pullCloudSnapshot());
+    await pullCloudSnapshot();
   }
 
   bool _googleInitialized = false;
@@ -312,13 +335,14 @@ class PaceStore extends ChangeNotifier {
       if (googleUser.displayName != null) 'name': googleUser.displayName!,
       if (googleUser.photoUrl != null) 'avatarUrl': googleUser.photoUrl!,
     });
+    _clearWorkspaceData();
     accessToken = res['accessToken'] as String;
     api.accessToken = accessToken;
     currentUser = PaceUser.fromJson(res['user'] as Map<String, dynamic>);
     authMode = AppAuthMode.signedIn;
     await _persist(syncCloud: false);
     notifyListeners();
-    unawaited(pullCloudSnapshot());
+    await pullCloudSnapshot();
   }
 
   Future<void> signInWithGoogle({
@@ -331,13 +355,14 @@ class PaceStore extends ChangeNotifier {
       'name': name.trim(),
       if (avatarUrl != null && avatarUrl.isNotEmpty) 'avatarUrl': avatarUrl,
     });
+    _clearWorkspaceData();
     accessToken = res['accessToken'] as String;
     api.accessToken = accessToken;
     currentUser = PaceUser.fromJson(res['user'] as Map<String, dynamic>);
     authMode = AppAuthMode.signedIn;
     await _persist(syncCloud: false);
     notifyListeners();
-    unawaited(pullCloudSnapshot());
+    await pullCloudSnapshot();
   }
 
   Future<void> registerWithEmail({
@@ -345,24 +370,27 @@ class PaceStore extends ChangeNotifier {
     required String email,
     String? phone,
     required String password,
+    required String otp,
   }) async {
     final res = await api.post('/v1/auth/register', {
       'name': name.trim(),
       'email': email.trim(),
       if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
       'password': password,
+      'otp': otp.trim(),
     });
+    _clearWorkspaceData();
     accessToken = res['accessToken'] as String;
     api.accessToken = accessToken;
     currentUser = PaceUser.fromJson(res['user'] as Map<String, dynamic>);
     authMode = AppAuthMode.signedIn;
     await _persist(syncCloud: false);
     notifyListeners();
-    unawaited(pullCloudSnapshot());
   }
 
   void logout() {
     _syncTimer?.cancel();
+    _clearWorkspaceData();
     authMode = AppAuthMode.unset;
     currentUser = null;
     accessToken = null;

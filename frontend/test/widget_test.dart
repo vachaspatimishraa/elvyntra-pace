@@ -239,4 +239,37 @@ void main() {
     expect(find.text('Terms & Conditions'), findsOneWidget);
     expect(find.text('Privacy Policy'), findsOneWidget);
   });
+
+  testWidgets('Legacy demo data is purged on init and signup enforces email OTP with show-password toggle', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'pace_tracks': jsonEncode([
+        {
+          'id': 'trk-exam-prep',
+          'title': 'Exam Prep',
+          'description': 'Legacy demo',
+          'weightByTime': true,
+          'stages': [{'key': 'V', 'label': 'Video', 'shortLabel': 'V'}],
+          'subjects': [],
+        },
+      ]),
+      'pace_todos': jsonEncode([
+        {'id': 'todo-seed-1', 'title': 'Watch ECG Fundamentals lecture'},
+      ]),
+      'pace_stages': ['top-ecg-1::V'],
+    });
+    final store = PaceStore();
+    await store.init();
+    expect(store.tracks, isEmpty);
+    expect(store.todos, isEmpty);
+    expect(store.completedStages, isEmpty);
+
+    await tester.pumpWidget(ElvyntraPaceApp(store: store));
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('Show password'), findsOneWidget);
+    await tester.tap(find.textContaining('Create account', findRichText: true));
+    await tester.pumpAndSettle();
+    expect(find.text('Send Verification OTP'), findsOneWidget);
+    expect(find.byTooltip('Show password'), findsOneWidget);
+  });
 }
