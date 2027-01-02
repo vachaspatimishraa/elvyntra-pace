@@ -193,6 +193,16 @@ export async function buildServer(options?: { store?: IPaceStore }) {
 
   // Health & Metrics
   app.get('/healthz', async () => ({ status: 'ok', service: 'elvyntra-pace-api', storage: store.mode }));
+  app.get('/v1/app/version', async () => ({
+    platform: 'android',
+    latestVersion: config.APP_LATEST_VERSION,
+    latestBuild: config.APP_LATEST_BUILD,
+    minBuild: config.APP_MIN_BUILD,
+    forceUpdate: config.APP_FORCE_UPDATE,
+    downloadUrl: config.APP_DOWNLOAD_URL,
+    apkUrl: config.APP_APK_URL,
+    releaseNotes: config.APP_RELEASE_NOTES,
+  }));
   app.get('/readyz', async (_req, reply) => {
     const db = await checkDatabaseHealth();
     if (!db.ok) {

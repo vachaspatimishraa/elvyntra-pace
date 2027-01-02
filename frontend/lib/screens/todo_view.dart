@@ -433,7 +433,7 @@ class _TodoViewState extends State<TodoView> {
                                     tag: 'pace-preview',
                                   );
                                   playReminderTone(
-                                    tone: widget.store.notifications.ringTone,
+                                    tone: 'system',
                                     repeat: widget.store.notifications.repeatUntilDismissed,
                                   );
                                   if (!context.mounted) return;

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:elvyntra_pace/main.dart';
 import 'package:elvyntra_pace/models/models.dart';
+import 'package:elvyntra_pace/services/app_updater.dart';
 import 'package:elvyntra_pace/services/import_export.dart';
 import 'package:elvyntra_pace/state/pace_store.dart';
 
@@ -251,7 +252,8 @@ void main() {
     await tester.pumpWidget(ElvyntraPaceApp(store: store));
     await tester.pumpAndSettle();
 
-    expect(find.text('Import Data'), findsOneWidget);
+    expect(find.text('Import Data'), findsNothing);
+    expect(find.text('Ring tone'), findsNothing);
     expect(find.text('Import & Export Data'), findsNothing);
     expect(find.text('Export JSON'), findsNothing);
     expect(find.text('Export PDF Report'), findsNothing);
@@ -449,5 +451,13 @@ void main() {
     expect((exported['systemRules'] as List).length, 1);
     expect((exported['systemRules'] as List).first['id'], 'r1');
     expect(exported['completedStages'], ['tp1::L']);
+  });
+
+  test('compareSemver orders versions properly', () {
+    expect(compareSemver('1.0.1', '1.0.0'), greaterThan(0));
+    expect(compareSemver('1.0.10', '1.0.2'), greaterThan(0));
+    expect(compareSemver('1.0.0', '1.0.0'), equals(0));
+    expect(compareSemver('1.0.0', '1.1.0'), lessThan(0));
+    expect(compareSemver('2.0', '1.9.9'), greaterThan(0));
   });
 }

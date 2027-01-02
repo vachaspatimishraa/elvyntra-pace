@@ -284,15 +284,20 @@ class _NewTrackSheetState extends State<_NewTrackSheet> {
   }
 
   Future<void> _pickFile() async {
-    final accept = _mode == _TrackSourceMode.csv ? '.csv,.txt' : '.json,.txt';
-    final picked = await pickTextFile(accept: accept);
-    if (picked == null) return;
-    setState(() {
-      _uploadedFile = picked;
-      _importCtrl.clear();
-      _error = null;
-    });
-    _runImportPreview();
+    try {
+      final accept = _mode == _TrackSourceMode.csv ? '.csv,.txt' : '.json,.txt';
+      final picked = await pickTextFile(accept: accept);
+      if (picked == null) return;
+      setState(() {
+        _uploadedFile = picked;
+        _importCtrl.clear();
+        _error = null;
+      });
+      _runImportPreview();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = 'Could not open file manager: $e');
+    }
   }
 
   bool _runImportPreview() {
@@ -939,7 +944,7 @@ class _EditTrackSheetState extends State<_EditTrackSheet> {
   }
 
   Future<void> _downloadTrack(String filename, String content, String mimeType) async {
-    final ok = downloadTextFile(filename: filename, content: content, mimeType: mimeType);
+    final ok = await downloadTextFile(filename: filename, content: content, mimeType: mimeType);
     if (!ok) {
       await Clipboard.setData(ClipboardData(text: content));
     }
@@ -947,21 +952,26 @@ class _EditTrackSheetState extends State<_EditTrackSheet> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          ok ? 'Downloaded $filename' : '$filename copied to clipboard (${content.length} chars).',
+          ok ? 'Saved $filename' : '$filename copied to clipboard (${content.length} chars).',
         ),
       ),
     );
   }
 
   Future<void> _pickUpdateFile() async {
-    final picked = await pickTextFile(accept: _isCsv ? '.csv,.txt' : '.json,.txt');
-    if (picked == null) return;
-    setState(() {
-      _uploadedFile = picked;
-      _importCtrl.clear();
-      _error = null;
-    });
-    _runPreview();
+    try {
+      final picked = await pickTextFile(accept: _isCsv ? '.csv,.txt' : '.json,.txt');
+      if (picked == null) return;
+      setState(() {
+        _uploadedFile = picked;
+        _importCtrl.clear();
+        _error = null;
+      });
+      _runPreview();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = 'Could not open file manager: $e');
+    }
   }
 
   bool _runPreview() {

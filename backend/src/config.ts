@@ -33,6 +33,19 @@ const envSchema = z.object({
   SMTP_PASS: z.string().optional().default(''),
   BREVO_API_KEY: z.string().optional().default(''),
   EMAIL_FROM: z.string().optional().default('Elvyntra Pace <no-reply@elvyntra.com>'),
+  APP_LATEST_VERSION: z.string().optional().default('1.0.0'),
+  APP_LATEST_BUILD: z.coerce.number().int().positive().default(1),
+  APP_MIN_BUILD: z.coerce.number().int().positive().default(1),
+  APP_FORCE_UPDATE: z
+    .string()
+    .optional()
+    .transform((v) => v === 'true'),
+  APP_DOWNLOAD_URL: z.string().optional().default('https://elvyntra-pace.vercel.app/download'),
+  APP_APK_URL: z
+    .string()
+    .optional()
+    .default('https://github.com/vachaspatimishraa/elvyntra-pace/releases/latest/download/app-release.apk'),
+  APP_RELEASE_NOTES: z.string().optional().default('Bug fixes and performance improvements.'),
 });
 
 export const config = envSchema.parse(process.env);

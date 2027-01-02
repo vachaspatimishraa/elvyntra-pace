@@ -326,7 +326,7 @@ class PaceSystemRule {
 class NotificationSettings {
   NotificationSettings({
     this.masterEnabled = true,
-    this.ringTone = 'classic',
+    this.ringTone = 'system',
     this.repeatUntilDismissed = true,
     this.vibrate = true,
     this.taskReminders = true,
@@ -365,7 +365,7 @@ class NotificationSettings {
     final j = jsonDecode(raw) as Map<String, dynamic>;
     return NotificationSettings(
       masterEnabled: (j['masterEnabled'] ?? true) as bool,
-      ringTone: (j['ringTone'] ?? 'classic') as String,
+      ringTone: (j['ringTone'] ?? 'system') as String,
       repeatUntilDismissed: (j['repeatUntilDismissed'] ?? true) as bool,
       vibrate: (j['vibrate'] ?? true) as bool,
       taskReminders: (j['taskReminders'] ?? true) as bool,

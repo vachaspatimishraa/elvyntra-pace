@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
+import '../services/app_updater.dart';
 import '../services/reminder_bridge.dart';
 import '../state/pace_store.dart';
 import '../theme/pace_theme.dart';
@@ -23,7 +26,10 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   Timer? _reminderTimer;
+  Timer? _permTimer;
+  Timer? _updateTimer;
   bool _alarmOpen = false;
+  bool _updateDialogShown = false;
 
   PaceStore get store => widget.store;
 
@@ -33,11 +39,40 @@ class _AppShellState extends State<AppShell> {
   void initState() {
     super.initState();
     _reminderTimer = Timer.periodic(const Duration(seconds: 5), (_) => _checkReminders());
+    unawaited(_bootstrapNativePermissions());
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      _updateTimer = Timer(const Duration(seconds: 2), _checkForUpdate);
+    }
+  }
+
+  Future<void> _checkForUpdate() async {
+    if (!mounted || _updateDialogShown) return;
+    final info = await checkForAppUpdate(store.api);
+    if (!mounted || info == null || _updateDialogShown) return;
+    _updateDialogShown = true;
+    await showAppUpdateDialog(context, info);
+  }
+
+  Future<void> _bootstrapNativePermissions() async {
+    await initReminders();
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool('pace_android_perms_prompted') == true) return;
+      await prefs.setBool('pace_android_perms_prompted', true);
+      if (!mounted) return;
+      _permTimer = Timer(const Duration(milliseconds: 500), () {
+        if (!mounted) return;
+        unawaited(requestStartupPermissions());
+      });
+    } catch (_) {}
   }
 
   @override
   void dispose() {
     _reminderTimer?.cancel();
+    _permTimer?.cancel();
+    _updateTimer?.cancel();
     super.dispose();
   }
 
@@ -58,7 +93,7 @@ class _AppShellState extends State<AppShell> {
     );
     if (task.ringAlarm) {
       playReminderTone(
-        tone: store.notifications.ringTone,
+        tone: 'system',
         repeat: store.notifications.repeatUntilDismissed,
       );
     }

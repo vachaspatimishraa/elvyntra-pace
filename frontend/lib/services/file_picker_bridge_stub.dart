@@ -7,9 +7,9 @@ class PickedTextFile {
 
 Future<PickedTextFile?> pickTextFile({String accept = '.json,.csv'}) async => null;
 
-bool downloadTextFile({
+Future<bool> downloadTextFile({
   required String filename,
   required String content,
   String mimeType = 'application/json',
-}) =>
+}) async =>
     false;

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/env.dart';
 import '../models/models.dart';
 import '../services/api_client.dart';
+import '../services/reminder_bridge.dart';
 
 class PaceStore extends ChangeNotifier {
   PaceStore({PaceApiClient? api}) : api = api ?? PaceApiClient();
@@ -63,18 +64,7 @@ class PaceStore extends ChangeNotifier {
     return role == 'EDITOR' || role == 'ADMIN' || role == 'SUPER_ADMIN';
   }
 
-  String get ringToneLabel {
-    switch (notifications.ringTone) {
-      case 'chime':
-        return 'GENTLE CHIME';
-      case 'pulse':
-        return 'PULSE TONE';
-      case 'silent':
-        return 'SILENT / VIBRATE';
-      default:
-        return 'CLASSIC RING';
-    }
-  }
+  String get ringToneLabel => 'SYSTEM TONE';
 
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
@@ -146,6 +136,7 @@ class PaceStore extends ChangeNotifier {
     if (appLockEnabled && lockPin != null) isLocked = true;
 
     notifyListeners();
+    _resyncAllReminders();
     if (authMode == AppAuthMode.signedIn && accessToken != null && accessToken!.isNotEmpty) {
       unawaited(pullCloudSnapshot());
     }
@@ -167,6 +158,39 @@ class PaceStore extends ChangeNotifier {
     lastSyncedAt = null;
     _lastDeleted = null;
     _firedReminders.clear();
+    unawaited(cancelAllScheduledNotifications());
+  }
+
+  void _syncTodoReminder(PaceTodo t) {
+    final tag = 'pace-todo-${t.id}';
+    if (!notifications.masterEnabled || !notifications.taskReminders || t.completed) {
+      unawaited(cancelOsNotification(tag));
+      return;
+    }
+    final trig = t.triggerDateTime;
+    if (trig == null || !trig.isAfter(DateTime.now())) {
+      unawaited(cancelOsNotification(tag));
+      return;
+    }
+    final subtitle = [
+      if (t.dueTime != null) 'Due at ${t.dueTime}',
+      if (t.reminderOffsetMins != null) formatReminderOffset(t.reminderOffsetMins),
+    ].join(' · ');
+    unawaited(scheduleOsNotification(
+      tag: tag,
+      title: 'Pace Reminder: ${t.title}',
+      body: subtitle.isEmpty ? 'Time to work on this task!' : subtitle,
+      when: trig,
+      silent: !t.ringAlarm,
+    ));
+  }
+
+  void _resyncAllReminders() {
+    unawaited(cancelAllScheduledNotifications().then((_) {
+      for (final t in todos) {
+        _syncTodoReminder(t);
+      }
+    }));
   }
 
   Future<void> flushCloudSync() async {
@@ -204,6 +228,7 @@ class PaceStore extends ChangeNotifier {
     final target = DateTime.now().add(Duration(minutes: minutes));
     todos[idx].snoozeUntilMs = target.millisecondsSinceEpoch;
     _firedReminders.removeWhere((k) => k.startsWith('$id@'));
+    _syncTodoReminder(todos[idx]);
     _persist();
     notifyListeners();
   }
@@ -212,6 +237,7 @@ class PaceStore extends ChangeNotifier {
     final idx = todos.indexWhere((t) => t.id == id);
     if (idx == -1) return;
     todos[idx].snoozeUntilMs = null;
+    _syncTodoReminder(todos[idx]);
     _persist();
     notifyListeners();
   }
@@ -516,6 +542,7 @@ class PaceStore extends ChangeNotifier {
   // Notifications
   void updateNotifications(void Function(NotificationSettings n) mutate) {
     mutate(notifications);
+    _resyncAllReminders();
     _persist();
     notifyListeners();
   }
@@ -523,6 +550,7 @@ class PaceStore extends ChangeNotifier {
   // To-Do CRUD + Undo
   void addTodo(PaceTodo todo) {
     todos.insert(0, todo);
+    _syncTodoReminder(todo);
     _persist();
     notifyListeners();
   }
@@ -531,6 +559,7 @@ class PaceStore extends ChangeNotifier {
     final idx = todos.indexWhere((t) => t.id == updated.id);
     if (idx == -1) return;
     todos[idx] = updated;
+    _syncTodoReminder(updated);
     _persist();
     notifyListeners();
   }
@@ -942,6 +971,7 @@ class PaceStore extends ChangeNotifier {
         completedStages.remove(stageId);
       }
     }
+    _syncTodoReminder(todo);
     _persist();
     notifyListeners();
   }
@@ -951,6 +981,7 @@ class PaceStore extends ChangeNotifier {
     if (idx == -1) return;
     _lastDeleted = todos.removeAt(idx);
     _firedReminders.removeWhere((k) => k.startsWith('$id@'));
+    unawaited(cancelOsNotification('pace-todo-$id'));
     _persist(syncCloud: false);
     unawaited(flushCloudSync());
     notifyListeners();
@@ -958,8 +989,10 @@ class PaceStore extends ChangeNotifier {
 
   void undoDeleteTodo() {
     if (_lastDeleted == null) return;
-    todos.insert(0, _lastDeleted!);
+    final restored = _lastDeleted!;
+    todos.insert(0, restored);
     _lastDeleted = null;
+    _syncTodoReminder(restored);
     _persist();
     notifyListeners();
   }

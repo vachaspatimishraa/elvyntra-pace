@@ -39,3 +39,17 @@ services:
         sync: false # Optional Brevo v3 API key (xkeysib-...)
       - key: EMAIL_FROM
         sync: false # Verified Brevo sender, e.g. Elvyntra Pace <noreply@yourdomain.com>
+      - key: APP_LATEST_VERSION
+        value: "1.0.0"
+      - key: APP_LATEST_BUILD
+        value: "1"
+      - key: APP_MIN_BUILD
+        value: "1"
+      - key: APP_FORCE_UPDATE
+        value: "false"
+      - key: APP_DOWNLOAD_URL
+        value: https://elvyntra-pace.vercel.app/download
+      - key: APP_APK_URL
+        value: https://github.com/vachaspatimishraa/elvyntra-pace/releases/latest/download/app-release.apk
+      - key: APP_RELEASE_NOTES
+        value: Initial Pace release with native Android file picker, system tone reminders, and in-app updates.

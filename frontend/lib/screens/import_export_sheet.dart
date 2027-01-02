@@ -41,15 +41,20 @@ class _ImportExportSheetBodyState extends State<_ImportExportSheetBody> {
   }
 
   Future<void> _pickFile() async {
-    final picked = await pickTextFile(accept: '.json,.csv,.txt');
-    if (picked == null) return;
-    setState(() {
-      _uploadedFile = picked;
-      _filenameCtrl.text = picked.name;
-      _contentCtrl.clear();
-      _error = null;
-    });
-    _validate();
+    try {
+      final picked = await pickTextFile(accept: '.json,.csv,.txt');
+      if (picked == null) return;
+      setState(() {
+        _uploadedFile = picked;
+        _filenameCtrl.text = picked.name;
+        _contentCtrl.clear();
+        _error = null;
+      });
+      _validate();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = 'Could not open file manager: $e');
+    }
   }
 
   void _validate() {

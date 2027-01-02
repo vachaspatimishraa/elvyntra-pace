@@ -1,13 +1,15 @@
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import '../models/models.dart';
+import '../services/app_updater.dart';
 import '../services/reminder_bridge.dart';
+import '../services/update_bridge.dart';
 import '../state/pace_store.dart';
 import '../theme/pace_theme.dart';
 import '../widgets/focus_alarm_modal.dart';
 import '../widgets/pace_branding.dart';
 import '../widgets/pace_widgets.dart';
 import 'admin_screen.dart';
-import 'import_export_sheet.dart';
 import 'legal_screen.dart';
 import 'onboarding_screen.dart';
 
@@ -245,12 +247,6 @@ class SettingsView extends StatelessWidget {
                 onTap: store.lockNow,
               ),
             ],
-            _NavRow(
-              icon: Icons.upload_file_outlined,
-              title: 'Import Data',
-              subtitle: 'Import JSON or CSV syllabus & tasks',
-              onTap: () => showImportExportSheet(context, store),
-            ),
           ],
         ),
         if (store.isAdmin) ...[
@@ -280,34 +276,9 @@ class SettingsView extends StatelessWidget {
               icon: Icons.notifications_outlined,
               lime: true,
               title: 'Enable notifications',
-              subtitle: 'Master switch for all alerts',
+              subtitle: 'Master switch for all alerts (uses system tone)',
               value: store.notifications.masterEnabled,
               onChanged: (v) => store.updateNotifications((n) => n.masterEnabled = v),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-              child: Row(
-                children: [
-                  const SettingsIconBox(icon: Icons.music_note_outlined),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text('Ring tone', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: tk.text)),
-                  ),
-                  DropdownButton<String>(
-                    value: store.notifications.ringTone,
-                    underline: const SizedBox.shrink(),
-                    items: const [
-                      DropdownMenuItem(value: 'classic', child: Text('Classic Ring')),
-                      DropdownMenuItem(value: 'chime', child: Text('Gentle Chime')),
-                      DropdownMenuItem(value: 'pulse', child: Text('Pulse Tone')),
-                      DropdownMenuItem(value: 'silent', child: Text('Silent / Vibrate')),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) store.updateNotifications((n) => n.ringTone = v);
-                    },
-                  ),
-                ],
-              ),
             ),
             _SwitchRow(
               icon: Icons.repeat_rounded,
@@ -331,30 +302,10 @@ class SettingsView extends StatelessWidget {
               onChanged: (v) => store.updateNotifications((n) => n.morningPlan = v),
             ),
             _NavRow(
-              icon: Icons.notifications_active_outlined,
-              lime: true,
-              title: 'Enable device notifications',
-              subtitle: 'Status: ${getReminderPermissionStatus()} · Shows alerts in notification drawer',
-              onTap: () async {
-                final granted = await requestReminderPermission();
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        granted
-                            ? 'Notifications enabled! Reminders will appear in your drawer.'
-                            : 'Allow notifications in your browser/phone settings to see drawer alerts.',
-                      ),
-                    ),
-                  );
-                }
-              },
-            ),
-            _NavRow(
               icon: Icons.ring_volume_outlined,
               lime: true,
               title: 'Test Ring Alarm & Notification',
-              subtitle: 'Preview drawer alert + ringtone + snooze (${store.ringToneLabel})',
+              subtitle: 'Preview drawer alert + system tone + snooze',
               onTap: () async {
                 await requestReminderPermission();
                 showOsNotification(
@@ -363,7 +314,7 @@ class SettingsView extends StatelessWidget {
                   tag: 'pace-test',
                 );
                 playReminderTone(
-                  tone: store.notifications.ringTone,
+                  tone: 'system',
                   repeat: store.notifications.repeatUntilDismissed,
                 );
                 if (!context.mounted) return;
@@ -381,6 +332,8 @@ class SettingsView extends StatelessWidget {
             ),
           ],
         ),
+        _GroupLbl('DEVICE PERMISSIONS'),
+        const _DevicePermissionsCard(),
         _GroupLbl('SUPPORT & ABOUT'),
         _SettingsCard(
           children: [
@@ -425,6 +378,26 @@ class SettingsView extends StatelessWidget {
                 MaterialPageRoute(builder: (_) => const LegalScreen(isPrivacy: true)),
               ),
             ),
+            if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+              _NavRow(
+                icon: Icons.system_update_rounded,
+                title: 'Check for updates',
+                subtitle: 'Opens Pace download page if a newer APK is available',
+                onTap: () async {
+                  final installed = await getInstalledAppVersion();
+                  final info = await checkForAppUpdate(store.api);
+                  if (!context.mounted) return;
+                  if (info == null) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Pace v${installed.version} is up to date.'),
+                      ),
+                    );
+                    return;
+                  }
+                  await showAppUpdateDialog(context, info);
+                },
+              ),
             Padding(
               padding: const EdgeInsets.all(13),
               child: Row(
@@ -647,6 +620,129 @@ class _SwitchRow extends StatelessWidget {
           Switch(value: value, onChanged: onChanged),
         ],
       ),
+    );
+  }
+}
+
+class _DevicePermissionsCard extends StatefulWidget {
+  const _DevicePermissionsCard();
+
+  @override
+  State<_DevicePermissionsCard> createState() => _DevicePermissionsCardState();
+}
+
+class _DevicePermissionsCardState extends State<_DevicePermissionsCard> with WidgetsBindingObserver {
+  String _notifStatus = getReminderPermissionStatus();
+  String _storageStatus = getStoragePermissionStatus();
+  String _exactStatus = getExactAlarmPermissionStatus();
+
+  bool get _isAndroid => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refresh();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
+  }
+
+  Future<void> _refresh() async {
+    await refreshPermissionStatuses();
+    if (!mounted) return;
+    setState(() {
+      _notifStatus = getReminderPermissionStatus();
+      _storageStatus = getStoragePermissionStatus();
+      _exactStatus = getExactAlarmPermissionStatus();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _SettingsCard(
+      children: [
+        _NavRow(
+          icon: Icons.notifications_active_outlined,
+          lime: _notifStatus != 'granted',
+          title: 'Notifications permission',
+          subtitle: _notifStatus == 'granted'
+              ? 'Allowed · Reminders appear in notification drawer'
+              : _notifStatus == 'blocked'
+                  ? 'Blocked · Tap to open app settings'
+                  : 'Status: $_notifStatus · Tap to allow drawer alerts',
+          onTap: () async {
+            final granted = await requestReminderPermission();
+            await _refresh();
+            if (!granted && _notifStatus == 'blocked') {
+              await openDeviceAppSettings();
+            }
+            if (!context.mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  granted
+                      ? 'Notifications enabled! Reminders will appear in your drawer.'
+                      : 'Allow notifications in your phone/browser settings to see alerts.',
+                ),
+              ),
+            );
+          },
+        ),
+        if (_isAndroid) ...[
+          _NavRow(
+            icon: Icons.alarm_on_outlined,
+            lime: _exactStatus != 'granted',
+            title: 'Exact reminder alarms',
+            subtitle: _exactStatus == 'granted'
+                ? 'Allowed · Alerts ring on the exact minute'
+                : 'Tap to let reminders fire on time when app is closed',
+            onTap: () async {
+              final ok = await requestExactAlarmPermission();
+              await _refresh();
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    ok
+                        ? 'Exact alarms enabled!'
+                        : 'You can enable "Alarms & reminders" in Android settings.',
+                  ),
+                ),
+              );
+            },
+          ),
+          _NavRow(
+            icon: Icons.folder_open_outlined,
+            title: 'Storage & file access',
+            subtitle: _storageStatus == 'granted'
+                ? 'Storage permission allowed · JSON & CSV ready'
+                : 'Android 13+ uses system file picker (no popup needed)',
+            onTap: () async {
+              await requestStoragePermission();
+              await _refresh();
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    _storageStatus == 'granted'
+                        ? 'Storage access granted.'
+                        : 'On Android 13+, the system file picker grants access only to the JSON/CSV file you pick.',
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ],
     );
   }
 }

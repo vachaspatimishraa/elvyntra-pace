@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Download Pace for Android</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.6;
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 36px 20px 64px;
+      color: #111827;
+      background: #F8FAFC;
+    }
+    .brand { font-weight: 800; font-size: 20px; margin-bottom: 18px; display: flex; align-items: baseline; gap: 8px; }
+    .brand span { color: #65A30D; }
+    .brand small { font-size: 12px; font-weight: 600; color: #64748B; }
+    .hero {
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 18px;
+      padding: 28px 24px;
+      margin-bottom: 16px;
+      box-shadow: 0 4px 24px rgba(15, 23, 42, 0.05);
+    }
+    .pill {
+      display: inline-block;
+      background: #ECFCCB;
+      color: #3F6212;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+    h1 { font-size: 28px; margin: 0 0 8px; line-height: 1.2; }
+    p { font-size: 14.5px; color: #475569; margin: 0 0 12px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 13px 20px;
+      border-radius: 12px;
+      font-weight: 700;
+      font-size: 14.5px;
+      text-decoration: none;
+      transition: transform 0.12s ease, opacity 0.12s ease;
+    }
+    .btn:hover { opacity: 0.92; transform: translateY(-1px); }
+    .btn-primary { background: #A3E635; color: #0F172A; }
+    .btn-secondary { background: #F1F5F9; color: #0F172A; border: 1px solid #CBD5E1; }
+    .card {
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin-bottom: 14px;
+    }
+    h2 { font-size: 16px; margin: 0 0 8px; color: #0F172A; }
+    ol, ul { margin: 6px 0 0 18px; padding: 0; font-size: 14px; color: #334155; }
+    li { margin-bottom: 6px; }
+    .meta { color: #64748B; font-size: 13px; margin-top: 20px; }
+    .meta a { color: #4D7C0F; text-decoration: none; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #0B0F19; color: #F1F5F9; }
+      .hero, .card { background: #111827; border-color: #1F2937; }
+      .pill { background: rgba(163, 230, 53, 0.15); color: #BEF264; }
+      h2 { color: #F8FAFC; }
+      p, ol, ul { color: #CBD5E1; }
+      .btn-secondary { background: #1E293B; color: #F8FAFC; border-color: #334155; }
+      .meta a { color: #A3E635; }
+    }
+  </style>
+</head>
+<body>
+  <div class="brand">pace<span>.</span> <small>powered by elvyntra</small></div>
+
+  <div class="hero">
+    <div class="pill" id="version-badge">Android APK · Latest Release</div>
+    <h1>Download Pace for Android</h1>
+    <p>Install or update to the newest version of Pace to get the latest fixes, native file import, and system-tone reminders. Your signed-in data stays synced in the cloud.</p>
+    <div class="actions">
+      <a class="btn btn-primary" id="apk-btn" href="https://github.com/vachaspatimishraa/elvyntra-pace/releases/latest/download/app-release.apk">
+        Download Latest APK
+      </a>
+      <a class="btn btn-secondary" href="/">Open Web App</a>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>What's New</h2>
+    <p id="release-notes">Bug fixes, performance improvements, and the latest updates.</p>
+  </div>
+
+  <div class="card">
+    <h2>How to Update</h2>
+    <ol>
+      <li>Tap <strong>Download Latest APK</strong> above.</li>
+      <li>Open the downloaded <code>app-release.apk</code> file from your notification drawer or Downloads folder.</li>
+      <li>If Android asks, allow installs from your browser, then tap <strong>Update</strong>.</li>
+    </ol>
+  </div>
+
+  <div class="meta">
+    <a href="/">Web App</a> &nbsp;·&nbsp;
+    <a href="/privacy">Privacy Policy</a> &nbsp;·&nbsp;
+    <a href="/terms">Terms &amp; Conditions</a> &nbsp;·&nbsp;
+    <a href="https://github.com/vachaspatimishraa/elvyntra-pace/releases" target="_blank" rel="noopener">All Releases</a>
+  </div>
+
+  <script>
+    (async function () {
+      try {
+        const res = await fetch('https://elvyntra-pace-api.onrender.com/v1/app/version', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.latestVersion) {
+          document.getElementById('version-badge').textContent =
+            'Android APK · v' + data.latestVersion + (data.latestBuild ? ' (build ' + data.latestBuild + ')' : '');
+        }
+        if (data.apkUrl && /^https:\/\//i.test(data.apkUrl)) {
+          document.getElementById('apk-btn').href = data.apkUrl;
+        }
+        if (data.releaseNotes) {
+          document.getElementById('release-notes').textContent = data.releaseNotes;
+        }
+      } catch (_) {}
+    })();
+  </script>
+</body>
+</html>
