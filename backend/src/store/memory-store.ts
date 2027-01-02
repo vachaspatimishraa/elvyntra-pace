@@ -58,6 +58,31 @@ export class MemoryPaceStore implements IPaceStore {
     return this.raw.users.size;
   }
 
+  async listUsers(q: string, limit: number, offset: number): Promise<{ items: PublicUser[]; total: number }> {
+    const needle = q.trim().toLowerCase();
+    const all = [...this.raw.users.values()]
+      .filter((u) => !needle || u.email.toLowerCase().includes(needle) || u.name.toLowerCase().includes(needle))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return {
+      items: all.slice(offset, offset + limit).map((u) => this.publicUser(u)),
+      total: all.length,
+    };
+  }
+
+  async deleteUser(id: string): Promise<'deleted' | 'not_found' | 'has_dependencies'> {
+    const u = this.raw.users.get(id);
+    if (!u) return 'not_found';
+    const hasAudit = this.raw.auditLogs.some((a) => a.actorId === id);
+    const hasTemplate = [...this.raw.templates.values()].some((t) => t.authorId === id);
+    if (hasAudit || hasTemplate) return 'has_dependencies';
+    this.raw.usersByEmail.delete(u.email.toLowerCase());
+    this.raw.users.delete(id);
+    for (const [k, v] of this.raw.tracks.entries()) if (v.userId === id) this.raw.tracks.delete(k);
+    for (const [k, v] of this.raw.todos.entries()) if (v.userId === id) this.raw.todos.delete(k);
+    for (const [k, v] of this.raw.stageProgress.entries()) if (v.userId === id) this.raw.stageProgress.delete(k);
+    return 'deleted';
+  }
+
   async createSession(refreshTokenHash: string, userId: string): Promise<void> {
     this.raw.sessions.set(refreshTokenHash, { userId, revoked: false });
   }
@@ -246,6 +271,17 @@ export class MemoryPaceStore implements IPaceStore {
     return pack;
   }
 
+  async updateTemplateStatus(id: string, status: StoredTemplatePack['status']): Promise<StoredTemplatePack | null> {
+    const p = this.raw.templates.get(id);
+    if (!p) return null;
+    p.status = status;
+    return p;
+  }
+
+  async deleteTemplate(id: string): Promise<boolean> {
+    return this.raw.templates.delete(id);
+  }
+
   async countTemplates(): Promise<number> {
     return this.raw.templates.size;
   }
@@ -279,6 +315,10 @@ export class MemoryPaceStore implements IPaceStore {
     return [...this.raw.announcements.values()].filter((a) => a.active);
   }
 
+  async listAllAnnouncements(): Promise<StoredAnnouncement[]> {
+    return [...this.raw.announcements.values()].reverse();
+  }
+
   async createAnnouncement(ann: StoredAnnouncement): Promise<StoredAnnouncement> {
     this.raw.announcements.set(ann.id, ann);
     return ann;
@@ -297,6 +337,10 @@ export class MemoryPaceStore implements IPaceStore {
       this.raw.releases[this.raw.releases.length - 1] ??
       null
     );
+  }
+
+  async listReleases(limit: number): Promise<StoredAppRelease[]> {
+    return this.raw.releases.slice(-limit).reverse();
   }
 
   async createRelease(rel: StoredAppRelease): Promise<StoredAppRelease> {

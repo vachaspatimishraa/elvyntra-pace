@@ -48,6 +48,8 @@ export interface IPaceStore {
   getUserByEmail(email: string): Promise<StoredUser | null>;
   createUser(user: StoredUser): Promise<StoredUser>;
   updateUser(id: string, patch: Partial<StoredUser>): Promise<StoredUser>;
+  listUsers(q: string, limit: number, offset: number): Promise<{ items: PublicUser[]; total: number }>;
+  deleteUser(id: string): Promise<'deleted' | 'not_found' | 'has_dependencies'>;
   countUsers(): Promise<number>;
 
   createSession(refreshTokenHash: string, userId: string, deviceLabel?: string): Promise<void>;
@@ -97,6 +99,8 @@ export interface IPaceStore {
   listPublishedTemplates(limit: number, offset: number): Promise<{ items: StoredTemplatePack[]; total: number }>;
   listAllTemplates(): Promise<StoredTemplatePack[]>;
   createTemplate(pack: StoredTemplatePack): Promise<StoredTemplatePack>;
+  updateTemplateStatus(id: string, status: StoredTemplatePack['status']): Promise<StoredTemplatePack | null>;
+  deleteTemplate(id: string): Promise<boolean>;
   countTemplates(): Promise<number>;
 
   createBugReport(report: StoredBugReport): Promise<StoredBugReport>;
@@ -106,10 +110,12 @@ export interface IPaceStore {
   countOpenBugs(): Promise<number>;
 
   listActiveAnnouncements(): Promise<StoredAnnouncement[]>;
+  listAllAnnouncements(): Promise<StoredAnnouncement[]>;
   createAnnouncement(ann: StoredAnnouncement): Promise<StoredAnnouncement>;
   deactivateAnnouncement(id: string): Promise<boolean>;
 
   getLatestRelease(platform: string): Promise<StoredAppRelease | null>;
+  listReleases(limit: number): Promise<StoredAppRelease[]>;
   createRelease(rel: StoredAppRelease): Promise<StoredAppRelease>;
 
   addAuditLog(log: StoredAuditLog): Promise<void>;

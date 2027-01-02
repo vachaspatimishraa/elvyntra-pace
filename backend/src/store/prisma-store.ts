@@ -168,6 +168,7 @@ export class PrismaPaceStore implements IPaceStore {
         ...(patch.name !== undefined ? { name: patch.name } : {}),
         ...(patch.phone !== undefined ? { phone: patch.phone } : {}),
         ...(patch.avatarUrl !== undefined ? { avatarUrl: patch.avatarUrl } : {}),
+        ...(patch.role !== undefined ? { role: patch.role } : {}),
         ...(patch.emailVerifiedAt !== undefined
           ? { emailVerifiedAt: patch.emailVerifiedAt ? new Date(patch.emailVerifiedAt) : null }
           : {}),
@@ -181,6 +182,35 @@ export class PrismaPaceStore implements IPaceStore {
 
   countUsers(): Promise<number> {
     return this.prisma.user.count();
+  }
+
+  async listUsers(q: string, limit: number, offset: number): Promise<{ items: PublicUser[]; total: number }> {
+    const needle = q.trim();
+    const where: Prisma.UserWhereInput = needle
+      ? {
+          OR: [
+            { email: { contains: needle, mode: 'insensitive' } },
+            { name: { contains: needle, mode: 'insensitive' } },
+          ],
+        }
+      : {};
+    const [rows, total] = await this.prisma.$transaction([
+      this.prisma.user.findMany({ where, orderBy: { createdAt: 'desc' }, take: limit, skip: offset }),
+      this.prisma.user.count({ where }),
+    ]);
+    return { items: rows.map((u) => this.publicUser(mapUser(u))), total };
+  }
+
+  async deleteUser(id: string): Promise<'deleted' | 'not_found' | 'has_dependencies'> {
+    const existing = await this.prisma.user.findUnique({ where: { id }, select: { id: true } });
+    if (!existing) return 'not_found';
+    const [auditCount, templateCount] = await Promise.all([
+      this.prisma.auditLog.count({ where: { actorId: id } }),
+      this.prisma.templatePack.count({ where: { authorId: id } }),
+    ]);
+    if (auditCount > 0 || templateCount > 0) return 'has_dependencies';
+    await this.prisma.user.delete({ where: { id } });
+    return 'deleted';
   }
 
   async createSession(refreshTokenHash: string, userId: string, deviceLabel = 'Elvyntra Pace'): Promise<void> {
@@ -659,6 +689,20 @@ export class PrismaPaceStore implements IPaceStore {
     return this.prisma.templatePack.count();
   }
 
+  async updateTemplateStatus(id: string, status: StoredTemplatePack['status']): Promise<StoredTemplatePack | null> {
+    try {
+      const updated = await this.prisma.templatePack.update({ where: { id }, data: { status } });
+      return mapTemplate(updated);
+    } catch {
+      return null;
+    }
+  }
+
+  async deleteTemplate(id: string): Promise<boolean> {
+    const res = await this.prisma.templatePack.deleteMany({ where: { id } });
+    return res.count > 0;
+  }
+
   async createBugReport(report: StoredBugReport): Promise<StoredBugReport> {
     const created = await this.prisma.bugReport.create({
       data: {
@@ -751,6 +795,20 @@ export class PrismaPaceStore implements IPaceStore {
     }));
   }
 
+  async listAllAnnouncements(): Promise<StoredAnnouncement[]> {
+    const rows = await this.prisma.broadcastAnnouncement.findMany({
+      orderBy: { createdAt: 'desc' },
+    });
+    return rows.map((a) => ({
+      id: a.id,
+      title: a.title,
+      body: a.body,
+      active: a.active,
+      createdBy: a.createdBy,
+      createdAt: a.createdAt.toISOString(),
+    }));
+  }
+
   async createAnnouncement(ann: StoredAnnouncement): Promise<StoredAnnouncement> {
     const created = await this.prisma.broadcastAnnouncement.create({
       data: {
@@ -795,6 +853,21 @@ export class PrismaPaceStore implements IPaceStore {
       apkDirectUrl: r.apkDirectUrl,
       createdAt: r.createdAt.toISOString(),
     };
+  }
+
+  async listReleases(limit: number): Promise<StoredAppRelease[]> {
+    const rows = await this.prisma.appRelease.findMany({ orderBy: { createdAt: 'desc' }, take: limit });
+    return rows.map((r) => ({
+      id: r.id,
+      platform: r.platform as StoredAppRelease['platform'],
+      latestVer: r.latestVer,
+      minVer: r.minVer,
+      updateMode: r.updateMode as StoredAppRelease['updateMode'],
+      releaseNotes: r.releaseNotes,
+      playStoreUrl: r.playStoreUrl,
+      apkDirectUrl: r.apkDirectUrl,
+      createdAt: r.createdAt.toISOString(),
+    }));
   }
 
   async createRelease(rel: StoredAppRelease): Promise<StoredAppRelease> {

@@ -193,16 +193,35 @@ export async function buildServer(options?: { store?: IPaceStore }) {
 
   // Health & Metrics
   app.get('/healthz', async () => ({ status: 'ok', service: 'elvyntra-pace-api', storage: store.mode }));
-  app.get('/v1/app/version', async () => ({
-    platform: 'android',
-    latestVersion: config.APP_LATEST_VERSION,
-    latestBuild: config.APP_LATEST_BUILD,
-    minBuild: config.APP_MIN_BUILD,
-    forceUpdate: config.APP_FORCE_UPDATE,
-    downloadUrl: config.APP_DOWNLOAD_URL,
-    apkUrl: config.APP_APK_URL,
-    releaseNotes: config.APP_RELEASE_NOTES,
-  }));
+  app.get('/v1/app/version', async () => {
+    const dbRel = await store.getLatestRelease('android');
+    if (dbRel && dbRel.platform === 'android') {
+      return {
+        platform: 'android',
+        latestVersion: dbRel.latestVer,
+        latestBuild: config.APP_LATEST_BUILD,
+        minVersion: dbRel.minVer,
+        minBuild: config.APP_MIN_BUILD,
+        forceUpdate: dbRel.updateMode === 'FORCE' || config.APP_FORCE_UPDATE,
+        downloadUrl: config.APP_DOWNLOAD_URL,
+        apkUrl: dbRel.apkDirectUrl || config.APP_APK_URL,
+        releaseNotes: dbRel.releaseNotes,
+        source: 'database',
+      };
+    }
+    return {
+      platform: 'android',
+      latestVersion: config.APP_LATEST_VERSION,
+      latestBuild: config.APP_LATEST_BUILD,
+      minVersion: '1.0.0',
+      minBuild: config.APP_MIN_BUILD,
+      forceUpdate: config.APP_FORCE_UPDATE,
+      downloadUrl: config.APP_DOWNLOAD_URL,
+      apkUrl: config.APP_APK_URL,
+      releaseNotes: config.APP_RELEASE_NOTES,
+      source: 'env',
+    };
+  });
   app.get('/readyz', async (_req, reply) => {
     const db = await checkDatabaseHealth();
     if (!db.ok) {
@@ -1026,6 +1045,61 @@ export async function buildServer(options?: { store?: IPaceStore }) {
     return { usersCount, tracksCount, templatesCount, openBugsCount, recentAudit };
   });
 
+  app.get('/v1/admin/users', async (req, reply) => {
+    if (!(await requireRoles(req, reply, ['ADMIN', 'SUPER_ADMIN']))) return;
+    const query = req.query as Record<string, unknown>;
+    const q = typeof query.q === 'string' ? query.q : '';
+    const { limit, offset } = paginationParams(query);
+    const { items, total } = await store.listUsers(q, limit, offset);
+    return { items, total, limit, offset };
+  });
+
+  app.patch('/v1/admin/users/:id/role', async (req, reply) => {
+    if (!(await requireRoles(req, reply, ['SUPER_ADMIN']))) return;
+    const { id } = req.params as { id: string };
+    const parsed = z.object({ role: z.enum(['USER', 'EDITOR', 'ADMIN', 'SUPER_ADMIN']) }).safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'Invalid role.' });
+    const target = await store.getUserById(id);
+    if (!target) return reply.code(404).send({ error: 'User not found.' });
+    if (id === req.authUser!.sub && parsed.data.role !== 'SUPER_ADMIN') {
+      return reply.code(400).send({ error: 'You cannot demote your own Super Admin account.' });
+    }
+    const updated = await store.updateUser(id, { role: parsed.data.role });
+    await store.addAuditLog({
+      id: randomUUID(),
+      actorId: req.authUser!.sub,
+      action: 'USER_ROLE_UPDATE',
+      targetType: 'User',
+      targetId: id,
+      createdAt: new Date().toISOString(),
+    });
+    return { user: store.publicUser(updated) };
+  });
+
+  app.delete('/v1/admin/users/:id', async (req, reply) => {
+    if (!(await requireRoles(req, reply, ['SUPER_ADMIN']))) return;
+    const { id } = req.params as { id: string };
+    if (id === req.authUser!.sub) {
+      return reply.code(400).send({ error: 'You cannot delete your own account.' });
+    }
+    const result = await store.deleteUser(id);
+    if (result === 'not_found') return reply.code(404).send({ error: 'User not found.' });
+    if (result === 'has_dependencies') {
+      return reply.code(409).send({
+        error: 'Cannot delete this account because it owns audit logs or template packs.',
+      });
+    }
+    await store.addAuditLog({
+      id: randomUUID(),
+      actorId: req.authUser!.sub,
+      action: 'USER_DELETE',
+      targetType: 'User',
+      targetId: id,
+      createdAt: new Date().toISOString(),
+    });
+    return { deleted: true, id };
+  });
+
   app.get('/v1/admin/bugs', async (req, reply) => {
     if (!(await requireRoles(req, reply, ['ADMIN', 'SUPER_ADMIN']))) return;
     const { limit, offset } = paginationParams(req.query as Record<string, unknown>);
@@ -1085,6 +1159,56 @@ export async function buildServer(options?: { store?: IPaceStore }) {
       createdAt,
     });
     return reply.code(201).send({ template: pack });
+  });
+
+  app.patch('/v1/admin/templates/:id', async (req, reply) => {
+    if (!(await requireRoles(req, reply, ADMIN_ROLES))) return;
+    const { id } = req.params as { id: string };
+    const parsed = z.object({ status: z.enum(['DRAFT', 'PUBLISHED']) }).safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'Invalid status.' });
+    const updated = await store.updateTemplateStatus(id, parsed.data.status);
+    if (!updated) return reply.code(404).send({ error: 'Template not found.' });
+    await store.addAuditLog({
+      id: randomUUID(),
+      actorId: req.authUser!.sub,
+      action: 'TEMPLATE_STATUS_UPDATE',
+      targetType: 'TemplatePack',
+      targetId: id,
+      createdAt: new Date().toISOString(),
+    });
+    return { template: updated };
+  });
+
+  app.delete('/v1/admin/templates/:id', async (req, reply) => {
+    if (!(await requireRoles(req, reply, ['ADMIN', 'SUPER_ADMIN']))) return;
+    const { id } = req.params as { id: string };
+    if (!(await store.deleteTemplate(id))) return reply.code(404).send({ error: 'Template not found.' });
+    await store.addAuditLog({
+      id: randomUUID(),
+      actorId: req.authUser!.sub,
+      action: 'TEMPLATE_DELETE',
+      targetType: 'TemplatePack',
+      targetId: id,
+      createdAt: new Date().toISOString(),
+    });
+    return { deleted: true, id };
+  });
+
+  app.get('/v1/admin/announcements', async (req, reply) => {
+    if (!(await requireRoles(req, reply, ['ADMIN', 'SUPER_ADMIN']))) return;
+    return { items: await store.listAllAnnouncements() };
+  });
+
+  app.get('/v1/admin/releases', async (req, reply) => {
+    if (!(await requireRoles(req, reply, ['ADMIN', 'SUPER_ADMIN']))) return;
+    return { items: await store.listReleases(25) };
+  });
+
+  app.get('/v1/admin/audit', async (req, reply) => {
+    if (!(await requireRoles(req, reply, ['ADMIN', 'SUPER_ADMIN']))) return;
+    const limitRaw = Number((req.query as Record<string, unknown>).limit ?? 50);
+    const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(Math.trunc(limitRaw), 1), 100) : 50;
+    return { items: await store.listRecentAuditLogs(limit) };
   });
 
   app.post('/v1/admin/announcements', async (req, reply) => {

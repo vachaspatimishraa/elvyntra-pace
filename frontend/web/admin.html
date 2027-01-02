@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Panel — Pace</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #F4F6F9;
+      --surface: #FFFFFF;
+      --surface2: #F8FAFC;
+      --border: #E2E8F0;
+      --text: #0F172A;
+      --muted: #64748B;
+      --lime: #A3E635;
+      --lime-ink: #3F6212;
+      --lime-bg: #ECFCCB;
+      --danger: #DC2626;
+      --danger-bg: #FEE2E2;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0B0F19;
+        --surface: #111827;
+        --surface2: #172033;
+        --border: #1F2937;
+        --text: #F1F5F9;
+        --muted: #94A3B8;
+        --lime-ink: #BEF264;
+        --lime-bg: rgba(163, 230, 53, 0.14);
+        --danger: #F87171;
+        --danger-bg: rgba(239, 68, 68, 0.15);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+    }
+    .brand { font-weight: 800; font-size: 20px; display: flex; align-items: baseline; gap: 8px; }
+    .brand span { color: #65A30D; }
+    .brand small { font-size: 11px; font-weight: 600; color: var(--muted); }
+    .login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+    .login-card {
+      width: 100%; max-width: 400px; background: var(--surface);
+      border: 1px solid var(--border); border-radius: 16px; padding: 28px;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+    }
+    .login-card h1 { font-size: 22px; margin: 14px 0 4px; }
+    .login-card p { color: var(--muted); margin: 0 0 18px; font-size: 13.5px; }
+    label { display: block; font-weight: 600; font-size: 12.5px; margin: 12px 0 5px; color: var(--muted); }
+    input, select, textarea {
+      width: 100%; padding: 10px 12px; border-radius: 9px;
+      border: 1px solid var(--border); background: var(--surface2);
+      color: var(--text); font-size: 14px; font-family: inherit;
+    }
+    textarea { resize: vertical; min-height: 76px; }
+    button {
+      cursor: pointer; border: none; border-radius: 9px; font-weight: 700;
+      font-size: 13.5px; padding: 10px 16px; font-family: inherit;
+    }
+    .btn-primary { background: var(--lime); color: #0F172A; }
+    .btn-secondary { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+    .btn-danger { background: var(--danger-bg); color: var(--danger); }
+    .btn-sm { padding: 6px 10px; font-size: 12px; }
+    .error { color: var(--danger); font-size: 13px; margin-top: 10px; }
+    .app { display: none; min-height: 100vh; }
+    .app.active { display: grid; grid-template-columns: 230px 1fr; }
+    @media (max-width: 820px) {
+      .app.active { grid-template-columns: 1fr; }
+      aside { border-right: none !important; border-bottom: 1px solid var(--border); }
+      .nav-list { flex-direction: row; overflow-x: auto; }
+    }
+    aside {
+      background: var(--surface); border-right: 1px solid var(--border);
+      padding: 18px 14px; display: flex; flex-direction: column; gap: 14px;
+    }
+    .nav-list { display: flex; flex-direction: column; gap: 4px; }
+    .nav-btn {
+      text-align: left; background: transparent; color: var(--muted);
+      padding: 9px 12px; border-radius: 9px; font-weight: 600;
+    }
+    .nav-btn.active { background: var(--lime-bg); color: var(--lime-ink); font-weight: 700; }
+    main { padding: 24px; max-width: 1120px; width: 100%; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
+    .topbar h1 { margin: 0; font-size: 22px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 13px; padding: 16px; margin-bottom: 14px;
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); font-weight: 600; }
+    .kpi-val { font-size: 28px; font-weight: 800; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+    .table-wrap { overflow-x: auto; }
+    .pill {
+      display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px;
+      font-weight: 700; background: var(--lime-bg); color: var(--lime-ink);
+    }
+    .pill-muted { background: var(--surface2); color: var(--muted); }
+    .pill-danger { background: var(--danger-bg); color: var(--danger); }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; background: #0F172A; color: #FFFFFF;
+      padding: 10px 16px; border-radius: 10px; font-size: 13px; font-weight: 600;
+      display: none; box-shadow: 0 8px 24px rgba(0,0,0,0.2); z-index: 99;
+    }
+    .muted { color: var(--muted); font-size: 12.5px; }
+    .mt { margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <div id="login-view" class="login-wrap">
+    <form id="login-form" class="login-card">
+      <div class="brand">pace<span>.</span> <small>ADMIN PORTAL</small></div>
+      <h1>Sign in to Pace Admin</h1>
+      <p>Restricted to Editor, Admin, and Super Admin accounts.</p>
+      <label for="email">Admin Email</label>
+      <input id="email" type="email" required autocomplete="email" placeholder="you@domain.com" />
+      <label for="password">Password</label>
+      <input id="password" type="password" required autocomplete="current-password" />
+      <button type="submit" class="btn-primary mt" style="width:100%;">Sign In</button>
+      <div id="login-error" class="error"></div>
+    </form>
+  </div>
+
+  <div id="app-view" class="app">
+    <aside>
+      <div class="brand">pace<span>.</span> <small>ADMIN</small></div>
+      <div id="admin-meta" class="muted"></div>
+      <div class="nav-list">
+        <button class="nav-btn active" data-tab="overview">Overview</button>
+        <button class="nav-btn" data-tab="users">Users</button>
+        <button class="nav-btn" data-tab="releases">Releases</button>
+        <button class="nav-btn" data-tab="bugs">Bug Reports</button>
+        <button class="nav-btn" data-tab="announcements">Announcements</button>
+        <button class="nav-btn" data-tab="templates">Templates</button>
+        <button class="nav-btn" data-tab="audit">Audit Logs</button>
+      </div>
+      <div style="margin-top:auto;" class="row">
+        <button id="logout-btn" class="btn-secondary btn-sm" style="width:100%;">Sign Out</button>
+      </div>
+    </aside>
+    <main>
+      <div class="topbar">
+        <h1 id="page-title">Overview</h1>
+        <div class="row">
+          <button id="refresh-btn" class="btn-secondary btn-sm">Refresh</button>
+          <a href="/" class="muted" style="text-decoration:none;font-weight:600;">Open App</a>
+        </div>
+      </div>
+      <div id="panel"></div>
+    </main>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const API = 'https://elvyntra-pace-api.onrender.com';
+    let token = sessionStorage.getItem('pace_admin_token') || '';
+    let me = JSON.parse(sessionStorage.getItem('pace_admin_user') || 'null');
+    let activeTab = 'overview';
+    let bugFilter = 'ALL';
+    let userQuery = '';
+
+    const el = (tag, attrs = {}, children = []) => {
+      const node = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        if (k === 'text') node.textContent = v;
+        else if (k === 'class') node.className = v;
+        else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+        else node.setAttribute(k, v);
+      }
+      for (const c of children) {
+        if (c == null) continue;
+        node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+      }
+      return node;
+    };
+
+    function toast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.style.display = 'block';
+      clearTimeout(window._t);
+      window._t = setTimeout(() => { t.style.display = 'none'; }, 3200);
+    }
+
+    async function api(path, opts = {}) {
+      const res = await fetch(API + path, {
+        ...opts,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: 'Bearer ' + token } : {}),
+          ...(opts.headers || {}),
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || ('Request failed (' + res.status + ')'));
+      return data;
+    }
+
+    function showApp() {
+      document.getElementById('login-view').style.display = 'none';
+      document.getElementById('app-view').classList.add('active');
+      document.getElementById('admin-meta').textContent = (me?.email || '') + ' · ' + (me?.role || '');
+      renderTab();
+    }
+
+    function logout() {
+      token = '';
+      me = null;
+      sessionStorage.removeItem('pace_admin_token');
+      sessionStorage.removeItem('pace_admin_user');
+      document.getElementById('app-view').classList.remove('active');
+      document.getElementById('login-view').style.display = 'flex';
+    }
+
+    document.getElementById('logout-btn').onclick = logout;
+    document.getElementById('refresh-btn').onclick = renderTab;
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.onclick = () => {
+        activeTab = btn.dataset.tab;
+        document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b === btn));
+        document.getElementById('page-title').textContent = btn.textContent;
+        renderTab();
+      };
+    });
+
+    document.getElementById('login-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('login-error');
+      errEl.textContent = '';
+      try {
+        const data = await api('/v1/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({
+            email: document.getElementById('email').value.trim(),
+            password: document.getElementById('password').value,
+          }),
+        });
+        if (!['EDITOR', 'ADMIN', 'SUPER_ADMIN'].includes(data.user?.role)) {
+          throw new Error('This account does not have admin access (role: ' + (data.user?.role || 'USER') + ').');
+        }
+        token = data.accessToken;
+        me = data.user;
+        sessionStorage.setItem('pace_admin_token', token);
+        sessionStorage.setItem('pace_admin_user', JSON.stringify(me));
+        showApp();
+      } catch (err) {
+        errEl.textContent = err.message;
+      }
+    };
+
+    const isSuper = () => me?.role === 'SUPER_ADMIN';
+
+    async function renderTab() {
+      const panel = document.getElementById('panel');
+      panel.replaceChildren(el('div', { class: 'card muted', text: 'Loading…' }));
+      try {
+        if (activeTab === 'overview') return await renderOverview(panel);
+        if (activeTab === 'users') return await renderUsers(panel);
+        if (activeTab === 'releases') return await renderReleases(panel);
+        if (activeTab === 'bugs') return await renderBugs(panel);
+        if (activeTab === 'announcements') return await renderAnnouncements(panel);
+        if (activeTab === 'templates') return await renderTemplates(panel);
+        if (activeTab === 'audit') return await renderAudit(panel);
+      } catch (err) {
+        panel.replaceChildren(el('div', { class: 'card error', text: err.message }));
+      }
+    }
+
+    async function renderOverview(panel) {
+      const [ov, ver] = await Promise.all([api('/v1/admin/overview'), api('/v1/app/version')]);
+      const kpis = el('div', { class: 'kpi-grid' }, [
+        el('div', { class: 'card' }, [el('div', { class: 'kpi-label', text: 'Users' }), el('div', { class: 'kpi-val', text: String(ov.usersCount ?? 0) })]),
+        el('div', { class: 'card' }, [el('div', { class: 'kpi-label', text: 'Tracks' }), el('div', { class: 'kpi-val', text: String(ov.tracksCount ?? 0) })]),
+        el('div', { class: 'card' }, [el('div', { class: 'kpi-label', text: 'Templates' }), el('div', { class: 'kpi-val', text: String(ov.templatesCount ?? 0) })]),
+        el('div', { class: 'card' }, [el('div', { class: 'kpi-label', text: 'Open Bugs' }), el('div', { class: 'kpi-val', text: String(ov.openBugsCount ?? 0) })]),
+      ]);
+      const relCard = el('div', { class: 'card' }, [
+        el('div', { class: 'kpi-label', text: 'LIVE ANDROID VERSION' }),
+        el('div', { style: 'font-size:18px;font-weight:700;margin-top:4px;', text: 'v' + ver.latestVersion + ' (source: ' + (ver.source || 'env') + ')' }),
+        el('div', { class: 'muted mt', text: ver.releaseNotes || '' }),
+      ]);
+      const auditRows = (ov.recentAudit || []).slice(0, 10).map(a =>
+        el('tr', {}, [
+          el('td', { text: a.action }),
+          el('td', { text: a.targetType + ' · ' + a.targetId }),
+          el('td', { class: 'muted', text: a.createdAt }),
+        ])
+      );
+      const auditCard = el('div', { class: 'card table-wrap' }, [
+        el('h3', { style: 'margin:0 0 10px;', text: 'Recent Admin Activity' }),
+        el('table', {}, [
+          el('thead', {}, [el('tr', {}, [el('th', { text: 'Action' }), el('th', { text: 'Target' }), el('th', { text: 'Time' })])]),
+          el('tbody', {}, auditRows.length ? auditRows : [el('tr', {}, [el('td', { colspan: '3', class: 'muted', text: 'No events yet.' })])]),
+        ]),
+      ]);
+      panel.replaceChildren(kpis, relCard, auditCard);
+    }
+
+    async function renderUsers(panel) {
+      const data = await api('/v1/admin/users?limit=50' + (userQuery ? '&q=' + encodeURIComponent(userQuery) : ''));
+      const searchInput = el('input', { value: userQuery, placeholder: 'Search name or email…', style: 'max-width:300px;' });
+      const searchBtn = el('button', {
+        class: 'btn-primary btn-sm', text: 'Search',
+        onclick: () => { userQuery = searchInput.value.trim(); renderTab(); },
+      });
+      searchInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') searchBtn.click(); });
+
+      const rows = (data.items || []).map(u => {
+        const self = u.id === me?.id;
+        const roleCell = el('td');
+        if (isSuper()) {
+          const sel = el('select', { style: 'max-width:140px;padding:6px;' }, [
+            ...['USER', 'EDITOR', 'ADMIN', 'SUPER_ADMIN'].map(r => el('option', { value: r, text: r, ...(u.role === r ? { selected: 'selected' } : {}) }))
+          ]);
+          sel.onchange = async () => {
+            try {
+              await api('/v1/admin/users/' + u.id + '/role', { method: 'PATCH', body: JSON.stringify({ role: sel.value }) });
+              toast('Updated ' + u.email + ' to ' + sel.value);
+              renderTab();
+            } catch (err) { toast(err.message); renderTab(); }
+          };
+          roleCell.appendChild(sel);
+        } else {
+          roleCell.appendChild(el('span', { class: 'pill', text: u.role }));
+        }
+
+        const actCell = el('td');
+        if (isSuper() && !self) {
+          actCell.appendChild(el('button', {
+            class: 'btn-danger btn-sm', text: 'Delete',
+            onclick: async () => {
+              if (!confirm('Delete ' + u.email + ' and all their data?')) return;
+              try {
+                await api('/v1/admin/users/' + u.id, { method: 'DELETE' });
+                toast('Deleted ' + u.email);
+                renderTab();
+              } catch (err) { toast(err.message); }
+            },
+          }));
+        }
+
+        return el('tr', {}, [
+          el('td', {}, [el('div', { style: 'font-weight:700;', text: u.name + (self ? ' (You)' : '') }), el('div', { class: 'muted', text: u.email })]),
+          roleCell,
+          el('td', {}, [el('span', { class: u.emailVerified ? 'pill' : 'pill pill-muted', text: u.emailVerified ? 'Verified' : 'Unverified' })]),
+          el('td', { class: 'muted', text: (u.createdAt || '').slice(0, 10) }),
+          actCell,
+        ]);
+      });
+
+      panel.replaceChildren(
+        el('div', { class: 'card row', style: 'justify-content:space-between;' }, [
+          el('div', { class: 'row' }, [searchInput, searchBtn]),
+          el('div', { class: 'muted', text: 'Total: ' + data.total }),
+        ]),
+        el('div', { class: 'card table-wrap' }, [
+          el('table', {}, [
+            el('thead', {}, [el('tr', {}, [el('th', { text: 'User' }), el('th', { text: 'Role' }), el('th', { text: 'Email' }), el('th', { text: 'Joined' }), el('th', { text: 'Action' })])]),
+            el('tbody', {}, rows),
+          ]),
+        ]),
+      );
+    }
+
+    async function renderReleases(panel) {
+      const data = await api('/v1/admin/releases');
+      const kids = [];
+      if (isSuper()) {
+        const latest = el('input', { placeholder: '1.0.2', value: '1.0.2' });
+        const min = el('input', { placeholder: '1.0.0', value: '1.0.0' });
+        const mode = el('select', {}, [el('option', { value: 'OPTIONAL', text: 'OPTIONAL' }), el('option', { value: 'FORCE', text: 'FORCE' })]);
+        const apk = el('input', { value: 'https://github.com/vachaspatimishraa/elvyntra-pace/releases/latest/download/app-release.apk' });
+        const notes = el('textarea', { placeholder: 'What changed in this release?' });
+        const form = el('form', {
+          class: 'card',
+          onsubmit: async (e) => {
+            e.preventDefault();
+            try {
+              await api('/v1/admin/releases', {
+                method: 'POST',
+                body: JSON.stringify({
+                  platform: 'android',
+                  latestVer: latest.value.trim(),
+                  minVer: min.value.trim() || '1.0.0',
+                  updateMode: mode.value,
+                  apkDirectUrl: apk.value.trim(),
+                  releaseNotes: notes.value.trim(),
+                }),
+              });
+              toast('Published v' + latest.value.trim() + ' — live now!');
+              renderTab();
+            } catch (err) { toast(err.message); }
+          },
+        }, [
+          el('h3', { style: 'margin:0 0 8px;', text: 'Publish New Android Release' }),
+          el('div', { class: 'grid-2' }, [
+            el('div', {}, [el('label', { text: 'Latest Version' }), latest]),
+            el('div', {}, [el('label', { text: 'Minimum Version' }), min]),
+            el('div', {}, [el('label', { text: 'Update Mode' }), mode]),
+            el('div', {}, [el('label', { text: 'Direct APK URL' }), apk]),
+          ]),
+          el('label', { text: 'Release Notes' }),
+          notes,
+          el('button', { type: 'submit', class: 'btn-primary mt', text: 'Publish Release' }),
+        ]);
+        kids.push(form);
+      }
+      const rows = (data.items || []).map(r => el('tr', {}, [
+        el('td', { style: 'font-weight:700;', text: 'v' + r.latestVer }),
+        el('td', {}, [el('span', { class: r.updateMode === 'FORCE' ? 'pill pill-danger' : 'pill', text: r.updateMode })]),
+        el('td', { text: r.releaseNotes }),
+        el('td', { class: 'muted', text: r.createdAt }),
+      ]));
+      kids.push(el('div', { class: 'card table-wrap' }, [
+        el('table', {}, [
+          el('thead', {}, [el('tr', {}, [el('th', { text: 'Version' }), el('th', { text: 'Mode' }), el('th', { text: 'Notes' }), el('th', { text: 'Published' })])]),
+          el('tbody', {}, rows.length ? rows : [el('tr', {}, [el('td', { colspan: '4', class: 'muted', text: 'No DB releases yet — env vars active.' })])]),
+        ]),
+      ]));
+      panel.replaceChildren(...kids);
+    }
+
+    async function renderBugs(panel) {
+      const data = await api('/v1/admin/bugs?limit=50');
+      const items = (data.items || []).filter(b => bugFilter === 'ALL' || b.status === bugFilter);
+      const filters = el('div', { class: 'card row' },
+        ['ALL', 'OPEN', 'IN_PROGRESS', 'RESOLVED'].map(s => el('button', {
+          class: bugFilter === s ? 'btn-primary btn-sm' : 'btn-secondary btn-sm',
+          text: s.replace('_', ' '),
+          onclick: () => { bugFilter = s; renderTab(); },
+        }))
+      );
+      const rows = items.map(b => {
+        const sel = el('select', { style: 'max-width:140px;padding:6px;' }, [
+          ...['OPEN', 'IN_PROGRESS', 'RESOLVED'].map(s => el('option', { value: s, text: s.replace('_', ' '), ...(b.status === s ? { selected: 'selected' } : {}) }))
+        ]);
+        sel.onchange = async () => {
+          try {
+            await api('/v1/admin/bugs/' + b.id, { method: 'PATCH', body: JSON.stringify({ status: sel.value }) });
+            toast('Status updated to ' + sel.value);
+            renderTab();
+          } catch (err) { toast(err.message); }
+        };
+        return el('tr', {}, [
+          el('td', {}, [el('div', { style: 'font-weight:700;', text: b.summary }), el('div', { class: 'muted', text: b.details })]),
+          el('td', {}, [el('span', { class: 'pill pill-muted', text: b.type })]),
+          el('td', {}, [sel]),
+          el('td', { class: 'muted', text: (b.createdAt || '').slice(0, 10) }),
+        ]);
+      });
+      panel.replaceChildren(filters, el('div', { class: 'card table-wrap' }, [
+        el('table', {}, [
+          el('thead', {}, [el('tr', {}, [el('th', { text: 'Report' }), el('th', { text: 'Type' }), el('th', { text: 'Status' }), el('th', { text: 'Date' })])]),
+          el('tbody', {}, rows.length ? rows : [el('tr', {}, [el('td', { colspan: '4', class: 'muted', text: 'No matching bug reports.' })])]),
+        ]),
+      ]));
+    }
+
+    async function renderAnnouncements(panel) {
+      const data = await api('/v1/admin/announcements');
+      const kids = [];
+      if (isSuper()) {
+        const title = el('input', { value: 'Update for {{name}}', placeholder: 'Title' });
+        const body = el('textarea', { placeholder: 'Message body' });
+        kids.push(el('form', {
+          class: 'card',
+          onsubmit: async (e) => {
+            e.preventDefault();
+            try {
+              await api('/v1/admin/announcements', { method: 'POST', body: JSON.stringify({ title: title.value.trim(), body: body.value.trim() }) });
+              toast('Announcement published.');
+              renderTab();
+            } catch (err) { toast(err.message); }
+          },
+        }, [
+          el('h3', { style: 'margin:0 0 8px;', text: 'Broadcast Announcement' }),
+          el('label', { text: 'Title' }), title,
+          el('label', { text: 'Message' }), body,
+          el('button', { type: 'submit', class: 'btn-primary mt', text: 'Publish Broadcast' }),
+        ]));
+      }
+      const rows = (data.items || []).map(a => el('tr', {}, [
+        el('td', {}, [el('div', { style: 'font-weight:700;', text: a.title }), el('div', { class: 'muted', text: a.body })]),
+        el('td', {}, [el('span', { class: a.active ? 'pill' : 'pill pill-muted', text: a.active ? 'ACTIVE' : 'DISABLED' })]),
+        el('td', {}, a.active && isSuper() ? [el('button', {
+          class: 'btn-danger btn-sm', text: 'Disable',
+          onclick: async () => {
+            try { await api('/v1/admin/announcements/' + a.id, { method: 'DELETE' }); toast('Disabled.'); renderTab(); }
+            catch (err) { toast(err.message); }
+          },
+        })] : []),
+      ]));
+      kids.push(el('div', { class: 'card table-wrap' }, [
+        el('table', {}, [
+          el('thead', {}, [el('tr', {}, [el('th', { text: 'Announcement' }), el('th', { text: 'Status' }), el('th', { text: 'Action' })])]),
+          el('tbody', {}, rows.length ? rows : [el('tr', {}, [el('td', { colspan: '3', class: 'muted', text: 'No announcements yet.' })])]),
+        ]),
+      ]));
+      panel.replaceChildren(...kids);
+    }
+
+    async function renderTemplates(panel) {
+      const data = await api('/v1/admin/templates');
+      const title = el('input', { placeholder: 'e.g. NEET PG 2027' });
+      const cat = el('input', { value: 'Exams' });
+      const count = el('input', { type: 'number', value: '12' });
+      const form = el('form', {
+        class: 'card',
+        onsubmit: async (e) => {
+          e.preventDefault();
+          const slug = title.value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
+          try {
+            await api('/v1/admin/templates', {
+              method: 'POST',
+              body: JSON.stringify({ slug, title: title.value.trim(), category: cat.value.trim() || 'General', topicCount: Number(count.value) || 10, status: 'PUBLISHED' }),
+            });
+            toast('Template published.');
+            renderTab();
+          } catch (err) { toast(err.message); }
+        },
+      }, [
+        el('h3', { style: 'margin:0 0 8px;', text: 'Publish Template Pack' }),
+        el('div', { class: 'grid-2' }, [
+          el('div', {}, [el('label', { text: 'Title' }), title]),
+          el('div', {}, [el('label', { text: 'Category' }), cat]),
+          el('div', {}, [el('label', { text: 'Topic Count' }), count]),
+        ]),
+        el('button', { type: 'submit', class: 'btn-primary mt', text: 'Publish Template' }),
+      ]);
+      const rows = (data.items || []).map(t => el('tr', {}, [
+        el('td', { style: 'font-weight:700;', text: t.title }),
+        el('td', { text: t.category }),
+        el('td', { text: String(t.topicCount || 0) }),
+        el('td', {}, [el('span', { class: t.status === 'PUBLISHED' ? 'pill' : 'pill pill-muted', text: t.status })]),
+        el('td', { class: 'row' }, [
+          el('button', {
+            class: 'btn-secondary btn-sm', text: t.status === 'PUBLISHED' ? 'Unpublish' : 'Publish',
+            onclick: async () => {
+              const next = t.status === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED';
+              try { await api('/v1/admin/templates/' + t.id, { method: 'PATCH', body: JSON.stringify({ status: next }) }); renderTab(); }
+              catch (err) { toast(err.message); }
+            },
+          }),
+          ...(me?.role !== 'EDITOR' ? [el('button', {
+            class: 'btn-danger btn-sm', text: 'Delete',
+            onclick: async () => {
+              if (!confirm('Delete template "' + t.title + '"?')) return;
+              try { await api('/v1/admin/templates/' + t.id, { method: 'DELETE' }); renderTab(); }
+              catch (err) { toast(err.message); }
+            },
+          })] : []),
+        ]),
+      ]));
+      panel.replaceChildren(form, el('div', { class: 'card table-wrap' }, [
+        el('table', {}, [
+          el('thead', {}, [el('tr', {}, [el('th', { text: 'Title' }), el('th', { text: 'Category' }), el('th', { text: 'Topics' }), el('th', { text: 'Status' }), el('th', { text: 'Actions' })])]),
+          el('tbody', {}, rows.length ? rows : [el('tr', {}, [el('td', { colspan: '5', class: 'muted', text: 'No templates yet.' })])]),
+        ]),
+      ]));
+    }
+
+    async function renderAudit(panel) {
+      const data = await api('/v1/admin/audit?limit=100');
+      const rows = (data.items || []).map(a => el('tr', {}, [
+        el('td', { style: 'font-weight:700;', text: a.action }),
+        el('td', { text: a.targetType + ' · ' + a.targetId }),
+        el('td', { class: 'muted', text: a.actorId }),
+        el('td', { class: 'muted', text: a.createdAt }),
+      ]));
+      panel.replaceChildren(el('div', { class: 'card table-wrap' }, [
+        el('table', {}, [
+          el('thead', {}, [el('tr', {}, [el('th', { text: 'Action' }), el('th', { text: 'Target' }), el('th', { text: 'Actor' }), el('th', { text: 'Timestamp' })])]),
+          el('tbody', {}, rows.length ? rows : [el('tr', {}, [el('td', { colspan: '4', class: 'muted', text: 'No audit events recorded yet.' })])]),
+        ]),
+      ]));
+    }
+
+    if (token && me) showApp();
+  </script>
+</body>
+</html>
