@@ -11,6 +11,34 @@ class SyllabusView extends StatelessWidget {
 
   Future<void> _openNewTrackDialog(BuildContext context) => showNewTrackSheet(context, store);
 
+  Future<void> _confirmDeleteTrack(BuildContext context, PaceTrack track) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dCtx) => AlertDialog(
+        title: const Text('Delete Track?'),
+        content: Text(
+          'Delete "${track.title}" and its stage progress? Linked tasks will remain unlinked.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dCtx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: context.tk.danger),
+            onPressed: () => Navigator.pop(dCtx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && context.mounted) {
+      final deleted = store.deleteTrack(track.id);
+      if (deleted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Deleted "${track.title}".')),
+        );
+      }
+    }
+  }
+
   double _stagePct(PaceTrack track, String stageKey) {
     num done = 0;
     num total = 0;
@@ -135,26 +163,49 @@ class SyllabusView extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 6),
-          InkWell(
-            borderRadius: BorderRadius.circular(7),
-            onTap: () => showEditTrackSheet(context, store, track),
+          PopupMenuButton<String>(
+            tooltip: 'Track options',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 168),
+            onSelected: (value) {
+              if (value == 'edit') {
+                showEditTrackSheet(context, store, track);
+              } else if (value == 'delete') {
+                _confirmDeleteTrack(context, track);
+              }
+            },
+            itemBuilder: (ctx) => [
+              PopupMenuItem<String>(
+                value: 'edit',
+                child: Row(
+                  children: [
+                    Icon(Icons.edit_outlined, size: 17, color: tk.textSoft),
+                    const SizedBox(width: 10),
+                    Text('Edit track', style: TextStyle(color: tk.text, fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ),
+              PopupMenuItem<String>(
+                value: 'delete',
+                child: Row(
+                  children: [
+                    Icon(Icons.delete_outline, size: 17, color: tk.danger),
+                    const SizedBox(width: 10),
+                    Text('Delete track', style: TextStyle(color: tk.danger, fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ),
+            ],
             child: Container(
+              width: 30,
               height: 28,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: tk.surface2,
                 borderRadius: BorderRadius.circular(7),
                 border: Border.all(color: tk.border),
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.edit_outlined, size: 13, color: tk.textSoft),
-                  const SizedBox(width: 4),
-                  Text('Edit track', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: tk.textSoft)),
-                ],
-              ),
+              child: Icon(Icons.more_vert, size: 17, color: tk.textSoft),
             ),
           ),
         ],
@@ -175,7 +226,15 @@ class SyllabusView extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('Progress & Pace', style: Theme.of(context).textTheme.titleMedium),
+              Expanded(
+                child: Text(
+                  'Progress & Pace',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              const SizedBox(width: 8),
               SegmentedButton<bool>(
                 segments: const [
                   ButtonSegment(value: true, label: Text('Time')),
@@ -479,7 +538,7 @@ class SyllabusView extends StatelessWidget {
               child: OutlinedButton.icon(
                 onPressed: () => showEditTrackSheet(context, store, track),
                 icon: const Icon(Icons.upload_file_outlined, size: 17),
-                label: const Text('Edit / Import', maxLines: 1, softWrap: false),
+                label: const Text('Import CSV / JSON', maxLines: 1, softWrap: false),
               ),
             ),
           ],

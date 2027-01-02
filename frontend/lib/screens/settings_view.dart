@@ -408,7 +408,7 @@ class SettingsView extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Pace v1.0.0', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: tk.text)),
+                        Text('Pace v1.0.1', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: tk.text)),
                         Text('powered by elvyntra · Offline-First', style: TextStyle(fontSize: 11.5, color: tk.textMuted)),
                       ],
                     ),

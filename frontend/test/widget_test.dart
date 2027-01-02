@@ -460,4 +460,56 @@ void main() {
     expect(compareSemver('1.0.0', '1.1.0'), lessThan(0));
     expect(compareSemver('2.0', '1.9.9'), greaterThan(0));
   });
+
+  testWidgets('Deleting the only track works from Syllabus Delete button', (tester) async {
+    SharedPreferences.setMockInitialValues({'pace_onboarding_done': true});
+    final store = PaceStore();
+    await store.init();
+    store.continueOffline();
+    store.setTab(1);
+    store.addTrack(
+      PaceTrack(
+        id: 'trk-only',
+        title: 'Only Track',
+        description: 'Single track test',
+        weightByTime: false,
+        stages: const [StageDef(key: 'L', label: 'Learn', shortLabel: 'L')],
+        subjects: [
+          PaceSubject(
+            id: 's1',
+            name: 'Sub 1',
+            units: [
+              PaceUnit(
+                id: 'u1',
+                name: 'Unit 1',
+                topics: [PaceTopic(id: 'tp1', title: 'Topic 1', estMinutes: 20, phase: 1, tags: [])],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    await tester.pumpWidget(ElvyntraPaceApp(store: store));
+    await tester.pumpAndSettle();
+
+    // No direct Edit or Delete buttons on the track strip — both live inside the 3-dot menu.
+    expect(find.text('Edit track'), findsNothing);
+    expect(find.text('Delete'), findsNothing);
+    expect(find.byTooltip('Track options'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Track options'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit track'), findsOneWidget);
+    expect(find.text('Delete track'), findsOneWidget);
+
+    await tester.tap(find.text('Delete track'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete Track?'), findsOneWidget);
+    await tester.tap(find.text('Delete').last);
+    await tester.pumpAndSettle();
+
+    expect(store.tracks, isEmpty);
+    expect(find.text('No syllabus tracks yet'), findsOneWidget);
+  });
 }

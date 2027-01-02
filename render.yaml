@@ -40,9 +40,9 @@ services:
       - key: EMAIL_FROM
         sync: false # Verified Brevo sender, e.g. Elvyntra Pace <noreply@yourdomain.com>
       - key: APP_LATEST_VERSION
-        value: "1.0.0"
+        value: "1.0.1"
       - key: APP_LATEST_BUILD
-        value: "1"
+        value: "2"
       - key: APP_MIN_BUILD
         value: "1"
       - key: APP_FORCE_UPDATE
@@ -52,4 +52,4 @@ services:
       - key: APP_APK_URL
         value: https://github.com/vachaspatimishraa/elvyntra-pace/releases/latest/download/app-release.apk
       - key: APP_RELEASE_NOTES
-        value: Initial Pace release with native Android file picker, system tone reminders, and in-app updates.
+        value: Added 3-dot track menu (Edit & Delete), allowed deleting the last track, and fixed a mobile Progress & Pace header overflow.

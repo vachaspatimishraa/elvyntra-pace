@@ -33,8 +33,8 @@ const envSchema = z.object({
   SMTP_PASS: z.string().optional().default(''),
   BREVO_API_KEY: z.string().optional().default(''),
   EMAIL_FROM: z.string().optional().default('Elvyntra Pace <no-reply@elvyntra.com>'),
-  APP_LATEST_VERSION: z.string().optional().default('1.0.0'),
-  APP_LATEST_BUILD: z.coerce.number().int().positive().default(1),
+  APP_LATEST_VERSION: z.string().optional().default('1.0.1'),
+  APP_LATEST_BUILD: z.coerce.number().int().positive().default(2),
   APP_MIN_BUILD: z.coerce.number().int().positive().default(1),
   APP_FORCE_UPDATE: z
     .string()
@@ -45,7 +45,10 @@ const envSchema = z.object({
     .string()
     .optional()
     .default('https://github.com/vachaspatimishraa/elvyntra-pace/releases/latest/download/app-release.apk'),
-  APP_RELEASE_NOTES: z.string().optional().default('Bug fixes and performance improvements.'),
+  APP_RELEASE_NOTES: z
+    .string()
+    .optional()
+    .default('Added 3-dot track menu (Edit & Delete), allowed deleting the last track, and fixed a mobile Progress & Pace header overflow.'),
 });
 
 export const config = envSchema.parse(process.env);

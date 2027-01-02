@@ -1055,7 +1055,6 @@ class _EditTrackSheetState extends State<_EditTrackSheet> {
   @override
   Widget build(BuildContext context) {
     final tk = context.tk;
-    final canDelete = widget.store.tracks.length > 1;
     return DraggableScrollableSheet(
       expand: false,
       initialChildSize: 0.86,
@@ -1156,14 +1155,12 @@ class _EditTrackSheetState extends State<_EditTrackSheet> {
             ),
             const SizedBox(height: 18),
             ElevatedButton(onPressed: _saveDetails, child: const Text('Save Changes')),
-            if (canDelete) ...[
-              const SizedBox(height: 8),
-              TextButton.icon(
-                onPressed: _confirmDelete,
-                icon: Icon(Icons.delete_outline, color: tk.danger),
-                label: Text('Delete Track', style: TextStyle(color: tk.danger)),
-              ),
-            ],
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: _confirmDelete,
+              icon: Icon(Icons.delete_outline, color: tk.danger),
+              label: Text('Delete Track', style: TextStyle(color: tk.danger)),
+            ),
           ] else ...[
             Row(
               children: [
